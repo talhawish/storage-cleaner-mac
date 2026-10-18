@@ -7,7 +7,7 @@ import Foundation
 ///
 /// Attribution rules, in order:
 /// 1. If a dashboard finding already covers the URL (via
-///    `StorageFinding.contains(_:)`), use the finding's `kind`.
+///    `FindingPathIndex.covers(_:)`), use the finding's `kind`.
 /// 2. Otherwise, look up the URL against the `CleanupOptionsRegistry`'s
 ///    registered paths and use the matching option's `storageKind`. This is
 ///    the path that lets Quick Clean cleanups — including those run before
@@ -26,12 +26,10 @@ enum CleanupAuditRecorder {
 
         var attributedBytes: [StorageFindingKind: Int64] = [:]
         var attributedURLs: [StorageFindingKind: [URL]] = [:]
+        let indexes = (snapshot?.findings ?? []).map { ($0.kind, FindingPathIndex($0)) }
 
         for (url, bytes) in reclaimedBytesByURL {
-            let kind = Self.kind(
-                for: url,
-                snapshot: snapshot
-            )
+            let kind = Self.kind(for: url, indexes: indexes)
             attributedBytes[kind, default: 0] += bytes
             attributedURLs[kind, default: []].append(url)
         }
@@ -59,9 +57,12 @@ enum CleanupAuditRecorder {
         Array(paths.prefix(samplePathLimit))
     }
 
-    private static func kind(for url: URL, snapshot: ScanSnapshot?) -> StorageFindingKind {
-        if let finding = snapshot?.findings.first(where: { $0.contains(url) }) {
-            return finding.kind
+    private static func kind(
+        for url: URL,
+        indexes: [(StorageFindingKind, FindingPathIndex)]
+    ) -> StorageFindingKind {
+        if let (kind, _) = indexes.first(where: { $0.1.covers(url) }) {
+            return kind
         }
         if let optionKind = CleanupOptionsRegistry.storageKind(forURL: url) {
             return optionKind
@@ -72,14 +73,28 @@ enum CleanupAuditRecorder {
 
 // MARK: - Path matching
 
-extension StorageFinding {
-    /// True when the finding accounts for `url` — either via exact match or
-    /// because `url` is a descendant of one of the finding's tracked URLs.
-    /// Used by cleanup attribution to map a deleted URL back to the
-    /// dashboard finding (or the parent finding for a child path).
-    func contains(_ url: URL) -> Bool {
-        trackedURLs.contains { scannedURL in
-            scannedURL.matchesFilesystemURL(url) || scannedURL.isAncestor(of: url)
+/// Normalized-path index of every URL a finding tracks. Answers "does this finding account for
+/// `url`?" — an exact match, or `url` lying inside a tracked folder — by walking `url`'s ancestors
+/// in O(depth), instead of comparing against every tracked path. Cleanup reconciliation runs on
+/// the main actor, so building one index per finding keeps large deletions from freezing the UI.
+struct FindingPathIndex {
+    private let paths: Set<String>
+
+    init(_ finding: StorageFinding) {
+        paths = Set(finding.trackedURLs.map(\.normalizedFilesystemPath))
+    }
+
+    func covers(_ url: URL) -> Bool {
+        trackedPath(covering: url) != nil
+    }
+
+    /// The tracked path equal to `url` or nearest above it, as a normalized path.
+    func trackedPath(covering url: URL) -> String? {
+        var current = url.normalizedFilesystemPath
+        while true {
+            if paths.contains(current) { return current }
+            guard current != "/", !current.isEmpty else { return nil }
+            current = (current as NSString).deletingLastPathComponent
         }
     }
 }

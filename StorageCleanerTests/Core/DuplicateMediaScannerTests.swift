@@ -152,7 +152,8 @@ final class DuplicateMediaScannerTests: XCTestCase {
         let result = await scanner.scan()
 
         XCTAssertNil(result.finding)
-        XCTAssertEqual(result.inspectedItemCount, 2)
+        // The traversal prunes node_modules outright, so its files are never even inspected.
+        XCTAssertEqual(result.inspectedItemCount, 0)
     }
 
     func testStillReportsLooseDuplicateImagesOutsideProtectedFolders() async throws {

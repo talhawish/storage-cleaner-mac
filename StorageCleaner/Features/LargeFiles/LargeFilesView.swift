@@ -17,31 +17,18 @@ struct LargeFilesView: View {
     @State private var previewURL: URL?
     @State private var allLargeFileRecords: [FindingFileRecord] = []
     @State private var isLoadingRecords = false
+    /// Filtered + sorted view of `allLargeFileRecords`; refreshed only when the records,
+    /// location, or threshold change.
+    @State private var listing = LargeFileListing.empty
 
     private var threshold: LargeFileThreshold {
         LargeFileThreshold(rawValue: largeFileThresholdMB) ?? .hundredMB
     }
 
     private var thresholdBytes: Int64 { threshold.bytes }
-    private var recordsIdentity: FindingFileRecordsIdentity { FindingFileRecordsIdentity(findings: findings) }
     private var hasScannedPaths: Bool { findings.contains { !$0.filePaths.isEmpty } }
     private var loadedLargeFileRecords: [FindingFileRecord] { hasScannedPaths ? allLargeFileRecords : [] }
     private var isPreparingRecords: Bool { hasScannedPaths && (isLoadingRecords || loadedLargeFileRecords.isEmpty) }
-
-    private var largeFileRecords: [FindingFileRecord] {
-        locationFilteredRecords
-            .filter { $0.bytes >= thresholdBytes }
-            .sorted { $0.bytes > $1.bytes }
-    }
-
-    private var locationFilteredRecords: [FindingFileRecord] {
-        loadedLargeFileRecords
-            .filter { locationFilter.contains($0.url) }
-    }
-
-    private var totalBytes: Int64 {
-        largeFileRecords.reduce(0) { $0 + $1.bytes }
-    }
 
     private var totalSelectedBytes: Int64 {
         FindingFileRecordBuilder.totalSelectedBytes(selectedURLs: selectedURLs, records: loadedLargeFileRecords)
@@ -50,7 +37,11 @@ struct LargeFilesView: View {
     var body: some View {
         Group {
             if isPreparingRecords {
-                preparingRecordsView
+                RecordsPreparingView(
+                    title: "Calculating file sizes",
+                    message: "Large folders are measured in the background before filtering.",
+                    accessibilityLabel: "Calculating large file sizes"
+                )
             } else if allLargeFileRecords.isEmpty {
                 EmptyStateView(
                     title: "Nothing to clean here",
@@ -66,11 +57,15 @@ struct LargeFilesView: View {
             }
         }
         .navigationTitle("Large Files")
-        .navigationSubtitle("\(largeFileRecords.count) items · \(StorageFormatting.bytes(totalBytes))")
+        .navigationSubtitle("\(listing.records.count) items · \(StorageFormatting.bytes(listing.totalBytes))")
         .accessibilityIdentifier("large-files-root")
-        .task(id: recordsIdentity) {
+        // `findings` equality short-circuits on shared array storage, so this identity is cheap
+        // on every render, unlike re-standardizing each path.
+        .task(id: findings) {
             await loadRecords()
         }
+        .onChange(of: locationFilter) { _, _ in refreshListing() }
+        .onChange(of: largeFileThresholdMB) { _, _ in refreshListing() }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 if !selectedURLs.isEmpty && !isDeleting {
@@ -98,6 +93,7 @@ struct LargeFilesView: View {
             DeleteConfirmationSheet(
                 selectedURLs: request.urls,
                 totalBytes: request.totalBytes,
+                bytesByURL: FindingFileRecordBuilder.bytesByURL(for: request.urls, records: loadedLargeFileRecords),
                 onDelete: { performDelete(request) },
                 onCancel: { cleanupRequest = nil }
             )
@@ -116,21 +112,6 @@ struct LargeFilesView: View {
         }
     }
 
-    private var preparingRecordsView: some View {
-        VStack(spacing: 12) {
-            ProgressView()
-                .controlSize(.large)
-            Text("Calculating file sizes")
-                .font(.headline)
-            Text("Large folders are measured in the background before filtering.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Calculating large file sizes")
-    }
-
     private var largeFilesContent: some View {
         List {
             if isDeleting {
@@ -140,7 +121,7 @@ struct LargeFilesView: View {
             locationSection
             thresholdSection
 
-            if largeFileRecords.isEmpty {
+            if listing.records.isEmpty {
                 noMatchesSection
             } else {
                 filesSection
@@ -181,7 +162,7 @@ struct LargeFilesView: View {
 
     private var filesSection: some View {
         Section {
-            ForEach(largeFileRecords) { record in
+            ForEach(listing.records) { record in
                 FileRowView(
                     url: record.url,
                     isSelected: selectedURLs.contains(record.url),
@@ -198,7 +179,7 @@ struct LargeFilesView: View {
                 title: "Review-safe files over \(StorageFormatting.bytes(thresholdBytes))",
                 systemImage: "doc.badge.ellipsis"
             ) {
-                Text(StorageFormatting.bytes(totalBytes))
+                Text(StorageFormatting.bytes(listing.totalBytes))
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
@@ -224,7 +205,7 @@ struct LargeFilesView: View {
     }
 
     private var noMatchesMessage: String {
-        if locationFilteredRecords.isEmpty {
+        if !listing.hasLocationMatches {
             return "Choose another location or scan again to refresh this folder."
         }
 
@@ -272,6 +253,15 @@ struct LargeFilesView: View {
         allLargeFileRecords = records
         selectedURLs.formIntersection(Set(records.map(\.url)))
         isLoadingRecords = false
+        refreshListing()
+    }
+
+    private func refreshListing() {
+        listing = LargeFileListing(
+            records: loadedLargeFileRecords,
+            location: locationFilter,
+            thresholdBytes: thresholdBytes
+        )
     }
 
     private var largeFileThresholdBinding: Binding<LargeFileThreshold> {
@@ -279,30 +269,5 @@ struct LargeFilesView: View {
             get: { threshold },
             set: { largeFileThresholdMB = $0.megabytes }
         )
-    }
-}
-
-private enum LargeFileLocationFilter: String, CaseIterable {
-    case all
-    case desktop
-    case downloads
-    case documents
-    case pictures
-    case movies
-
-    var title: String {
-        switch self {
-        case .all: "All"
-        case .desktop: "Desktop"
-        case .downloads: "Downloads"
-        case .documents: "Documents"
-        case .pictures: "Pictures"
-        case .movies: "Movies"
-        }
-    }
-
-    func contains(_ url: URL) -> Bool {
-        guard self != .all else { return true }
-        return url.standardizedFileURL.pathComponents.contains(title)
     }
 }

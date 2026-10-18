@@ -95,7 +95,13 @@ struct QuickCleanScanner: Sendable {
             let candidates = option.storageKind == .aiModelCaches
                 ? AIModelStoreDiscovery.paths(in: urls)
                 : urls
-            let collection = collector.collectExistingItems(at: candidates)
+            // Never offer what cleanup is guaranteed to refuse: essential folders (the Trash folder
+            // is the exception — cleaning it removes its contents) and macOS-protected items such
+            // as Safari's cache, which would only turn a one-click clean into a failure report.
+            let collection = collector.collectExistingItems(at: candidates.filter {
+                (!CleanupRootGuard.refuses($0) || CleanupMethodResolver.isInTrash($0))
+                    && !SystemJunkProtectionPolicy.protects($0)
+            })
             let items = collection.candidates.map { candidate in
                 QuickCleanItem(url: candidate.url, bytes: candidate.bytes)
             }

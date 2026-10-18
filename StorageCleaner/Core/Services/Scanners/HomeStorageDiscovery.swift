@@ -113,12 +113,13 @@ private enum HomeStorageDiscoveryIndex {
         let policy: HomeStorageDiscoveryPolicy
     }
 
-    private static let resourceKeys: Set<URLResourceKey> = [
+    /// Size keys ride along in the enumerator's bulk attribute fetch, so
+    /// `inspectFile` reads cached values instead of one extra stat per file.
+    private static let resourceKeys: Set<URLResourceKey> = FileSystemItemSizer.resourceKeys.union([
         .isDirectoryKey,
-        .isRegularFileKey,
         .isSymbolicLinkKey,
         .isPackageKey
-    ]
+    ])
 
     static func scan(policy: HomeStorageDiscoveryPolicy) -> HomeStorageDiscoveryResult {
         let root = policy.root.standardizedFileURL
@@ -220,12 +221,7 @@ private enum HomeStorageDiscoveryIndex {
                 state: &state
             )
         } else {
-            inspectFile(
-                entry.url,
-                isRegularFile: values.isRegularFile == true,
-                context: context,
-                state: &state
-            )
+            inspectFile(entry.url, values: values, context: context, state: &state)
         }
     }
 
@@ -235,14 +231,19 @@ private enum HomeStorageDiscoveryIndex {
         context: WalkContext,
         state: inout WalkState
     ) {
+        // Frame depths use the enumerator's level (root children are 1): the
+        // stack only compares depths with each other, and the level is free
+        // where `pathComponents` splits and allocates the path per entry.
+        let depth = context.enumerator.level
         finishDirectories(
-            beforeDepth: url.pathComponents.count,
+            beforeDepth: depth,
             stack: &state.directories,
             candidates: &state.folderCandidates,
             policy: context.policy
         )
 
-        let path = url.standardizedFileURL.path
+        let standardizedURL = url.standardizedFileURL
+        let path = standardizedURL.path
         let isExcluded = pathIsInside(path, roots: context.excludedFolderRoots)
         let isModelExcluded = pathIsInside(path, roots: context.excludedModelRoots)
         let isGenerated = isGeneratedDirectory(url)
@@ -253,8 +254,8 @@ private enum HomeStorageDiscoveryIndex {
 
         let isPruned = isExcluded || isGenerated || isModel || isPackage
         state.directories.append(DirectoryFrame(
-            url: url.standardizedFileURL,
-            depth: url.pathComponents.count,
+            url: standardizedURL,
+            depth: depth,
             isPruned: isPruned,
             blocksCandidate: isPruned,
             containsModel: isModel
@@ -266,28 +267,23 @@ private enum HomeStorageDiscoveryIndex {
 
     private static func inspectFile(
         _ url: URL,
-        isRegularFile: Bool,
+        values: URLResourceValues,
         context: WalkContext,
         state: inout WalkState
     ) {
-        let parentDepth = url.deletingLastPathComponent().pathComponents.count
+        let depth = context.enumerator.level
         finishDirectories(
-            beforeDepth: parentDepth + 1,
+            beforeDepth: depth,
             stack: &state.directories,
             candidates: &state.folderCandidates,
             policy: context.policy
         )
-        guard isRegularFile else { return }
+        guard values.isRegularFile == true else { return }
         let format = LocalAIModelFormat(url: url)
         let canCountFolderBytes = state.directories.last?.isPruned == false
-        // Broad project/media roots are walked only to find models. Do not ask
-        // the filesystem for allocated sizes of millions of unrelated files.
+        // Broad project/media roots are walked only to find models; skip the
+        // size bookkeeping for millions of unrelated files.
         guard canCountFolderBytes || format != nil else { return }
-        let values = try? url.resourceValues(forKeys: FileSystemItemSizer.resourceKeys)
-        guard let values else {
-            context.failures.record(url)
-            return
-        }
         let bytes = FileSystemItemSizer.allocatedSize(from: values)
         guard bytes > 0 else { return }
         let path = url.path
@@ -309,9 +305,11 @@ private enum HomeStorageDiscoveryIndex {
             return
         }
 
+        // After `finishDirectories` the stack is exactly the ancestor chain, so
+        // the top frame is this file's parent iff it sits one level up.
         guard canCountFolderBytes,
               let parentIndex = state.directories.indices.last,
-              state.directories[parentIndex].url.path == url.deletingLastPathComponent().standardizedFileURL.path else {
+              state.directories[parentIndex].depth == depth - 1 else {
             return
         }
         state.directories[parentIndex].bytes = adding(bytes, to: state.directories[parentIndex].bytes)
@@ -335,15 +333,16 @@ private enum HomeStorageDiscoveryIndex {
         context: WalkContext,
         state: inout WalkState
     ) {
+        let depth = context.enumerator.level
         finishDirectories(
-            beforeDepth: url.pathComponents.count,
+            beforeDepth: depth,
             stack: &state.directories,
             candidates: &state.folderCandidates,
             policy: context.policy
         )
         state.directories.append(DirectoryFrame(
             url: url.standardizedFileURL,
-            depth: url.pathComponents.count,
+            depth: depth,
             isPruned: true,
             blocksCandidate: true
         ))

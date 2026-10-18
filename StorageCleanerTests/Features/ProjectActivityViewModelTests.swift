@@ -360,6 +360,10 @@ final class ProjectActivityViewModelTests: XCTestCase {
         let dependencyRoot = root.appending(path: dependencyDir, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: dependencyRoot, withIntermediateDirectories: true)
         try Data(repeating: 1, count: dependencyBytes).write(to: dependencyRoot.appending(path: "dep.bin"))
+        if dependencyDir == "venv" {
+            // Every real virtual environment carries this marker; it is what identifies one.
+            try Data("home = /usr/bin".utf8).write(to: dependencyRoot.appending(path: "pyvenv.cfg"))
+        }
 
         // Activity follows the source marker, so age only that file.
         let age = Date(timeIntervalSinceNow: -Double(days) * 86_400)

@@ -11,6 +11,15 @@ final class DuplicateSelectionStateTests: XCTestCase {
         return DuplicateGroup(contentHash: "hash", files: files, keepURL: keep)
     }
 
+    func testStaleGroupWhoseKeptCopyIsGoneNeverRemovesEveryCopy() {
+        let group = makeGroup()
+        var state = DuplicateSelectionState()
+        // The user re-elects a copy that was already deleted elsewhere and is no longer a member.
+        state.setKeep(URL(fileURLWithPath: "/Users/me/Trash/ghost.png"), in: group)
+
+        XCTAssertTrue(state.removalURLs(in: group).isEmpty, "The last surviving copy must never be removed")
+    }
+
     func testDefaultsToRemovingEveryNonKeptCopy() {
         let group = makeGroup()
         let state = DuplicateSelectionState()

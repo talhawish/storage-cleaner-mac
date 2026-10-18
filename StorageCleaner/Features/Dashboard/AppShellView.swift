@@ -17,8 +17,10 @@ struct AppShellView: View {
             Divider()
 
             detailColumn
+                .overlay(alignment: .bottom) { cleanupNoticeOverlay }
         }
         .animation(.smooth, value: isSidebarExpanded)
+        .animation(.smooth, value: viewModel.cleanupNotice)
         .tint(AppTheme.accent)
         .navigationTitle("Storage Cleaner")
         .toolbar { sidebarToggleToolbarItem }
@@ -192,6 +194,16 @@ private extension AppShellView {
                 }
                 .id(detailNavigationID)
             }
+    }
+
+    @ViewBuilder var cleanupNoticeOverlay: some View {
+        if let notice = viewModel.cleanupNotice {
+            CleanupNoticeBanner(notice: notice) {
+                withAnimation(.smooth) { viewModel.cleanupNotice = nil }
+            }
+            .padding(AppTheme.Spacing.large)
+            .id(notice.id)
+        }
     }
 
     var sidebarToggleToolbarItem: some ToolbarContent {

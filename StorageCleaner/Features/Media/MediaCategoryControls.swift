@@ -20,7 +20,7 @@ enum MediaFilter: String, CaseIterable {
     case videos = "Videos"
 }
 
-struct MediaFileRecord: Identifiable, Hashable {
+struct MediaFileRecord: Identifiable, Hashable, Sendable {
     let url: URL
     let size: Int64
     let modificationDate: Date

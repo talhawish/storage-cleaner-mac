@@ -5,6 +5,8 @@ import Foundation
 struct LargeFolderScanner: StorageCategoryScanning {
     let kind: StorageFindingKind = .largeFolders
     let title = StorageFindingKind.largeFolders.title
+    /// Awaits the whole-Home discovery walk, the slowest traversal in a scan.
+    let launchPriority = ScanLaunchPriority.longRunning
     private let discoveryCache: HomeStorageDiscoveryCache
     private let builder = CandidateFindingBuilder()
 
@@ -37,6 +39,8 @@ struct LargeFolderScanner: StorageCategoryScanning {
 struct LocalAIModelScanner: StorageCategoryScanning {
     let kind: StorageFindingKind = .localAIModels
     let title = StorageFindingKind.localAIModels.title
+    /// Shares the whole-Home discovery walk with `LargeFolderScanner`.
+    let launchPriority = ScanLaunchPriority.longRunning
     private let discoveryCache: HomeStorageDiscoveryCache
     private let builder = CandidateFindingBuilder()
 

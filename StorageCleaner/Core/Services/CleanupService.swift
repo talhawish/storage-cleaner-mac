@@ -5,6 +5,7 @@ enum CleanupError: Error, LocalizedError {
     case deletionFailed(URL, Error)
     case containerAuthorizationRequired(URL, Error)
     case protectedSystemItem(URL)
+    case essentialLocation(URL)
     case nothingToDelete
 
     var errorDescription: String? {
@@ -17,6 +18,8 @@ enum CleanupError: Error, LocalizedError {
             "macOS did not authorize access to \(url.lastPathComponent)."
         case let .protectedSystemItem(url):
             "\(url.lastPathComponent) is protected by macOS and was left untouched."
+        case let .essentialLocation(url):
+            "\(url.path) is an essential folder and is never removed. Select the items inside it instead."
         case .nothingToDelete:
             "No files selected for deletion"
         }
@@ -29,6 +32,13 @@ enum CleanupError: Error, LocalizedError {
 struct DeletedItem: Sendable, Equatable {
     let originalURL: URL
     let bytesReclaimed: Int64
+    let method: CleanupMethod
+
+    init(originalURL: URL, bytesReclaimed: Int64, method: CleanupMethod = .moveToTrash) {
+        self.originalURL = originalURL
+        self.bytesReclaimed = bytesReclaimed
+        self.method = method
+    }
 }
 
 struct CleanupResult: Sendable {
@@ -40,6 +50,18 @@ struct CleanupResult: Sendable {
     var succeeded: Bool { failedURLs.isEmpty }
     var deletedCount: Int { deletedItems.count }
     var failedCount: Int { failedURLs.count }
+
+    /// Bytes removed with `method`. Only `.deletePermanently` bytes are free on disk right away;
+    /// trashed bytes stay allocated until the Trash is emptied.
+    func bytesReclaimed(using method: CleanupMethod) -> Int64 {
+        deletedItems.reduce(0) { $1.method == method ? $0 + $1.bytesReclaimed : $0 }
+    }
+
+    func deletedCount(using method: CleanupMethod) -> Int {
+        deletedItems.reduce(0) { $1.method == method ? $0 + 1 : $0 }
+    }
+
+    static let empty = CleanupResult(deletedURLs: [], deletedItems: [], failedURLs: [], totalBytesReclaimed: 0)
 }
 
 struct CleanupProgress: Sendable, Equatable {
@@ -60,7 +82,7 @@ struct CleanupProgress: Sendable, Equatable {
         case .movingToTrash:
             "Moving \(completedCount) of \(totalCount) to Trash…"
         case .permanentlyDeleting:
-            "Clearing Trash, \(completedCount) of \(totalCount)…"
+            "Deleting \(completedCount) of \(totalCount)…"
         }
     }
 }
@@ -113,12 +135,19 @@ extension CleanupService {
     }
 }
 
+/// Removes cleanup items using the method `CleanupMethodResolver` assigns each one: regenerable
+/// content is deleted immediately so its space is actually freed, everything else is moved to
+/// Trash so it stays restorable.
 struct FileManagerCleanupService: CleanupService {
-    private static var trashPrefix: String { UserHomeDirectory.path + "/.Trash/" }
     private let trashMover: any TrashMoving
+    private let methodResolver: CleanupMethodResolver
 
-    init(trashMover: any TrashMoving = WorkspaceTrashMover()) {
+    init(
+        trashMover: any TrashMoving = WorkspaceTrashMover(),
+        methodResolver: CleanupMethodResolver = .live
+    ) {
         self.trashMover = trashMover
+        self.methodResolver = methodResolver
     }
 
     func delete(urls: [URL]) async -> CleanupResult {
@@ -134,10 +163,8 @@ struct FileManagerCleanupService: CleanupService {
         precomputedBytes: [URL: Int64],
         progress: @escaping CleanupProgressHandler
     ) async -> CleanupResult {
-        let deletionURLs = Self.normalizedDeletionURLs(urls)
-        guard !deletionURLs.isEmpty else {
-            return CleanupResult(deletedURLs: [], deletedItems: [], failedURLs: [], totalBytesReclaimed: 0)
-        }
+        let deletionURLs = Self.normalizedDeletionURLs(Self.expandingTrashRoots(urls))
+        guard !deletionURLs.isEmpty else { return .empty }
 
         progress(CleanupProgress(phase: .preparing, completedCount: 0, totalCount: deletionURLs.count))
         let normalizedBytes = Dictionary(
@@ -147,11 +174,12 @@ struct FileManagerCleanupService: CleanupService {
         let prepared = await Self.prepare(
             deletionURLs,
             precomputedBytes: normalizedBytes,
+            methodResolver: methodResolver,
             progress: progress
         )
-        let alreadyInTrash = prepared.items.filter(\.isAlreadyInTrash)
-        let toRecycle = prepared.items.filter { !$0.isAlreadyInTrash }
-        let permanentResult = await Self.removeFromTrash(alreadyInTrash, progress: progress)
+        let toDelete = prepared.items.filter { $0.method == .deletePermanently }
+        let toRecycle = prepared.items.filter { $0.method == .moveToTrash }
+        let permanentResult = await Self.removePermanently(toDelete, progress: progress)
         let recycleResult = await recycle(toRecycle, progress: progress)
 
         let deletedItems = permanentResult.deletedItems + recycleResult.deletedItems
@@ -167,9 +195,7 @@ struct FileManagerCleanupService: CleanupService {
         _ items: [PreparedDeletion],
         progress: @escaping CleanupProgressHandler
     ) async -> CleanupResult {
-        guard !items.isEmpty else {
-            return CleanupResult(deletedURLs: [], deletedItems: [], failedURLs: [], totalBytesReclaimed: 0)
-        }
+        guard !items.isEmpty else { return .empty }
 
         var deletedURLs: [URL] = []
         var deletedItems: [DeletedItem] = []
@@ -230,9 +256,10 @@ struct FileManagerCleanupService: CleanupService {
         }
         let failed = items.compactMap { item -> (URL, Error)? in
             guard destinations[item.url] == nil, !alreadyMissing.contains(item.url) else { return nil }
+            let itemError = moveResult.errorBySource[item.url] ?? fallbackError
             let error: Error = Self.isAppContainer(item.url)
-                ? CleanupError.containerAuthorizationRequired(item.url, fallbackError)
-                : fallbackError
+                ? CleanupError.containerAuthorizationRequired(item.url, itemError)
+                : itemError
             return (item.url, error)
         }
 
@@ -250,6 +277,7 @@ struct FileManagerCleanupService: CleanupService {
     private static func prepare(
         _ urls: [URL],
         precomputedBytes: [URL: Int64],
+        methodResolver: CleanupMethodResolver,
         progress: @escaping CleanupProgressHandler
     ) async -> (items: [PreparedDeletion], failures: [(URL, Error)]) {
         await withTaskGroup(of: PreparedDeletionResult.self) { group in
@@ -257,7 +285,7 @@ struct FileManagerCleanupService: CleanupService {
             func addNextPreparation() {
                 guard let url = pending.next() else { return }
                 group.addTask(priority: .userInitiated) {
-                    prepareSynchronously(url, precomputedBytes: precomputedBytes)
+                    prepareSynchronously(url, precomputedBytes: precomputedBytes, methodResolver: methodResolver)
                 }
             }
 
@@ -290,11 +318,15 @@ struct FileManagerCleanupService: CleanupService {
 
     private static func prepareSynchronously(
         _ url: URL,
-        precomputedBytes: [URL: Int64]
+        precomputedBytes: [URL: Int64],
+        methodResolver: CleanupMethodResolver
     ) -> PreparedDeletionResult {
         let fileManager = FileManager.default
         guard !Task.isCancelled else { return .cancelled(url) }
 
+        guard !CleanupRootGuard.refuses(url) else {
+            return .failed(url, CleanupError.essentialLocation(url))
+        }
         guard !SystemJunkProtectionPolicy.protects(url) else {
             return .failed(url, CleanupError.protectedSystemItem(url))
         }
@@ -305,12 +337,10 @@ struct FileManagerCleanupService: CleanupService {
         } catch {
             return .failed(url, error)
         }
+        let method = methodResolver.method(for: url)
+        // A missing item reclaims nothing; it is still reported as removed so the finding prunes.
         guard attributes != nil else {
-            return .ready(PreparedDeletion(
-                url: url.standardizedFileURL,
-                bytes: precomputedBytes[url.standardizedFileURL] ?? 0,
-                isAlreadyInTrash: false
-            ))
+            return .ready(PreparedDeletion(url: url.standardizedFileURL, bytes: 0, method: method))
         }
 
         let size = precomputedBytes[url.standardizedFileURL]
@@ -320,27 +350,21 @@ struct FileManagerCleanupService: CleanupService {
         }
         guard !Task.isCancelled else { return .cancelled(url) }
 
-        return .ready(PreparedDeletion(
-            url: url.standardizedFileURL,
-            bytes: size,
-            isAlreadyInTrash: url.path.hasPrefix(Self.trashPrefix)
-        ))
+        return .ready(PreparedDeletion(url: url.standardizedFileURL, bytes: size, method: method))
     }
 
-    private static func removeFromTrash(
+    private static func removePermanently(
         _ items: [PreparedDeletion],
         progress: @escaping CleanupProgressHandler
     ) async -> CleanupResult {
-        guard !items.isEmpty else {
-            return CleanupResult(deletedURLs: [], deletedItems: [], failedURLs: [], totalBytesReclaimed: 0)
-        }
+        guard !items.isEmpty else { return .empty }
 
         return await withTaskGroup(of: CleanupResult.self) { group in
             var pending = items.makeIterator()
             func addNextRemoval() {
                 guard let item = pending.next() else { return }
                 group.addTask(priority: .userInitiated) {
-                    Self.removeFromTrash(item)
+                    Self.removePermanently(item)
                 }
             }
 
@@ -376,7 +400,7 @@ struct FileManagerCleanupService: CleanupService {
         }
     }
 
-    private static func removeFromTrash(_ item: PreparedDeletion) -> CleanupResult {
+    private static func removePermanently(_ item: PreparedDeletion) -> CleanupResult {
         guard !Task.isCancelled else {
             return CleanupResult(
                 deletedURLs: [],
@@ -387,19 +411,14 @@ struct FileManagerCleanupService: CleanupService {
         }
 
         do {
-            if try FileItemExistence.attributes(at: item.url) != nil {
-                do {
-                    try FileManager.default.removeItem(at: item.url)
-                } catch {
-                    guard FileItemExistence.isMissingItemError(error) else { throw error }
-                }
-            }
-            let deleted = DeletedItem(originalURL: item.url, bytesReclaimed: item.bytes)
+            let outcome = try PermanentItemRemover.remove(item.url)
+            let bytes = outcome == .removed ? item.bytes : 0
+            let deleted = DeletedItem(originalURL: item.url, bytesReclaimed: bytes, method: .deletePermanently)
             return CleanupResult(
                 deletedURLs: [item.url],
                 deletedItems: [deleted],
                 failedURLs: [],
-                totalBytesReclaimed: item.bytes
+                totalBytesReclaimed: bytes
             )
         } catch {
             return CleanupResult(
@@ -418,27 +437,43 @@ struct FileManagerCleanupService: CleanupService {
     private static func isAppContainer(_ url: URL) -> Bool {
         [SystemJunkPaths.containers, SystemJunkPaths.groupContainers].contains { root in
             url.standardizedFileURL == root.standardizedFileURL
-                || url.standardizedFileURL.isDescendant(of: root.standardizedFileURL)
+                || root.isAncestor(of: url)
+        }
+    }
+
+    /// "Empty the Trash" selects the Trash folder itself, which must survive; its contents are
+    /// what gets removed.
+    static func expandingTrashRoots(_ urls: [URL], fileManager: FileManager = .default) -> [URL] {
+        urls.flatMap { url -> [URL] in
+            guard let root = CleanupRootGuard.trashRoots.first(where: { $0.matchesFilesystemURL(url) }) else {
+                return [url]
+            }
+            return (try? fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         }
     }
 
     /// Deleting both a directory and one of its descendants concurrently races the filesystem:
     /// whichever task wins makes the other path disappear and turns a successful cleanup into a
     /// false failure. Keep the highest selected ancestor only, while preserving distinct siblings.
-    private static func normalizedDeletionURLs(_ urls: [URL]) -> [URL] {
-        let unique = Array(Set(urls.map { $0.standardizedFileURL }))
-            .sorted {
-                if $0.pathComponents.count != $1.pathComponents.count {
-                    return $0.pathComponents.count < $1.pathComponents.count
-                }
-                return $0.path.localizedStandardCompare($1.path) == .orderedAscending
-            }
-
-        var result: [URL] = []
-        for url in unique where !result.contains(where: { url.isDescendant(of: $0) }) {
-            result.append(url)
+    /// Runs in O(n · depth): each path checks its own ancestors against a set instead of comparing
+    /// against every other selected path.
+    static func normalizedDeletionURLs(_ urls: [URL]) -> [URL] {
+        var urlByPath: [String: URL] = [:]
+        for url in urls {
+            let standardized = url.standardizedFileURL
+            urlByPath[standardized.normalizedFilesystemPath] = standardized
         }
-        return result
+        let selectedPaths = Set(urlByPath.keys)
+        let kept = urlByPath.filter { path, _ in
+            var current = path
+            while current != "/", !current.isEmpty {
+                current = (current as NSString).deletingLastPathComponent
+                if selectedPaths.contains(current) { return false }
+            }
+            return true
+        }
+        return kept.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            .compactMap { urlByPath[$0] }
     }
 
     private static func sizeOfItem(at url: URL, fileManager: FileManager) -> Int64? {
@@ -463,20 +498,11 @@ struct FileManagerCleanupService: CleanupService {
 private struct PreparedDeletion: Sendable {
     let url: URL
     let bytes: Int64
-    let isAlreadyInTrash: Bool
+    let method: CleanupMethod
 }
 
 private enum PreparedDeletionResult: Sendable {
     case ready(PreparedDeletion)
     case failed(URL, any Error)
     case cancelled(URL)
-}
-
-private extension URL {
-    func isDescendant(of possibleAncestor: URL) -> Bool {
-        let childComponents = standardizedFileURL.pathComponents
-        let ancestorComponents = possibleAncestor.standardizedFileURL.pathComponents
-        guard childComponents.count > ancestorComponents.count else { return false }
-        return zip(childComponents, ancestorComponents).allSatisfy { $0 == $1 }
-    }
 }

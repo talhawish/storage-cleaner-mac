@@ -129,4 +129,25 @@ final class FindingFileRecordBuilderTests: XCTestCase {
             200
         )
     }
+
+    func testBytesByURLReturnsFirstRecordSizeForRequestedURLsOnly() {
+        let shared = URL(filePath: "/Users/test/Downloads/shared.zip")
+        let other = URL(filePath: "/Users/test/Downloads/other.dmg")
+        let unrequested = URL(filePath: "/Users/test/Downloads/unrequested.pkg")
+        let missing = URL(filePath: "/Users/test/Downloads/missing.iso")
+        let record = { (url: URL, kind: StorageFindingKind, bytes: Int64) in
+            FindingFileRecord(url: url, kind: kind, domain: .otherCaches, bytes: bytes, exists: true, modifiedAt: nil)
+        }
+        let records = [
+            record(shared, .largeFiles, 10),
+            record(shared, .installerLeftovers, 99),
+            record(other, .largeFiles, 20),
+            record(unrequested, .largeFiles, 30)
+        ]
+
+        XCTAssertEqual(
+            FindingFileRecordBuilder.bytesByURL(for: [shared, other, missing], records: records),
+            [shared: 10, other: 20]
+        )
+    }
 }

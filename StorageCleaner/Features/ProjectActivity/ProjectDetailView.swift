@@ -78,9 +78,7 @@ struct ProjectDetailView: View {
                             systemImage: canUseProActions ? "archivebox.fill" : "lock.fill",
                             tint: AppTheme.orange,
                             isDisabled: project.dependencySize == 0 || isHibernating || isCompressing,
-                            help: actionHelp(
-                                unlocked: "Move regenerable dependencies to the Trash, keeping your source."
-                            ),
+                            help: actionHelp(unlocked: HibernationCopy.removalHelp),
                             action: { requestAction(.hibernate) }
                         ),
                         AppModalActionBar.Action(
@@ -91,8 +89,8 @@ struct ProjectDetailView: View {
                             isDisabled: project.dependencySize == 0 || isHibernating || isCompressing,
                             isDefault: true,
                             help: actionHelp(
-                                unlocked: "Move dependencies to Trash, compress the project, "
-                                    + "then move the folder to Trash."
+                                unlocked: "Remove dependencies, compress the project, "
+                                    + "then move the original folder to Trash."
                             ),
                             action: { requestAction(.compress) }
                         )
@@ -119,7 +117,7 @@ struct ProjectDetailView: View {
                     iconTint: AppTheme.orange,
                     showsCloseButton: !isHibernating,
                     confirm: AppModalActionBar.Action(
-                        title: "Move Dependencies to Trash",
+                        title: HibernationCopy.confirmTitle,
                         systemImage: "archivebox.fill",
                         isProminent: true,
                         isDefault: true,
@@ -204,15 +202,14 @@ struct ProjectDetailView: View {
     // MARK: - Messages
 
     private var hibernateMessage: String {
-        "This moves \(StorageFormatting.bytes(project.dependencySize)) of regenerable "
-            + "dependencies to the Trash and keeps your source. Rebuild them anytime."
+        "This will \(HibernationCopy.removal(of: project.dependencySize)) and keep your source. "
+            + HibernationCopy.rebuildNote
     }
 
     private var compressMessage: String {
         let zipName = ProjectCompressionService.zipURL(for: project).lastPathComponent
         return "This will:\n"
-            + "1. Move \(StorageFormatting.bytes(project.dependencySize)) of regenerable "
-            + "dependencies to the Trash.\n"
+            + "1. \(HibernationCopy.removal(of: project.dependencySize, sentenceCase: true)).\n"
             + "2. Compress the remaining project into \(zipName) in the same folder.\n"
             + "3. Verify the archive is intact, then move the project folder to the Trash.\n\n"
             + "The archive is fully restorable from the same location. Dependencies can be "

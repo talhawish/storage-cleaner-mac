@@ -27,10 +27,7 @@ struct HomeStorageDiscoveryPolicy: Sendable {
         }
     }
 
-    static let generatedDirectoryNames: Set<String> = [
-        ".build", ".git", ".gradle", ".swiftpm", ".venv", "build", "node_modules",
-        "Pods", "vendor", "venv"
-    ]
+    static let generatedDirectoryNames = GeneratedDirectoryNames.dependencyPayloads.union(["build"])
 
     private static let packageExtensions: Set<String> = ["app", "bundle", "framework", "mlpackage", "mlmodelc"]
 

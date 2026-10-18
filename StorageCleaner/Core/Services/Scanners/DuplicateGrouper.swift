@@ -21,12 +21,11 @@ enum DuplicateGrouper {
             guard !Task.isCancelled else { break }
 
             let byPrefix = Dictionary(grouping: sameSizeCandidates) { prefixHash(for: $0.url) }
-            for prefixCandidates in byPrefix.values where prefixCandidates.count > 1 {
+            for (prefix, prefixCandidates) in byPrefix where prefixCandidates.count > 1 {
                 if size <= Int64(prefixByteCount) {
                     // The prefix covered the whole file, so the prefix hash
                     // already *is* the full content hash — no second read.
-                    let hash = prefixHash(for: prefixCandidates[0].url)
-                    if let group = makeGroup(hash: hash, members: prefixCandidates) {
+                    if let group = makeGroup(hash: prefix, members: prefixCandidates) {
                         groups.append(group)
                     }
                 } else {
@@ -91,7 +90,7 @@ enum DuplicateGrouper {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return url.path }
         defer { try? handle.close() }
         guard let data = try? handle.read(upToCount: prefixByteCount) else { return url.path }
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return hexString(SHA256.hash(data: data))
     }
 
     /// Full streamed SHA-256 (1 MiB buffer) — never loads the file into memory.
@@ -112,7 +111,20 @@ enum DuplicateGrouper {
             hasher.update(bufferPointer: UnsafeRawBufferPointer(start: buffer, count: readCount))
         }
 
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        return hexString(hasher.finalize())
+    }
+
+    private static let hexDigits = Array("0123456789abcdef".unicodeScalars)
+
+    /// Lowercase hex of a digest via a lookup table — `String(format:)` per
+    /// byte allocated a formatted string for every one of the 32 bytes.
+    private static func hexString(_ digest: SHA256.Digest) -> String {
+        var hex = String.UnicodeScalarView()
+        for byte in digest {
+            hex.append(hexDigits[Int(byte >> 4)])
+            hex.append(hexDigits[Int(byte & 0x0F)])
+        }
+        return String(hex)
     }
 
     private static func modificationDate(for url: URL) -> Date? {

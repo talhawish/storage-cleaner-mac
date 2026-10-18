@@ -42,7 +42,7 @@ Treat warnings as errors locally too. SwiftLint enforces a **600-line file-lengt
 
 `AppContainer.current(arguments:)` selects dependencies from launch arguments:
 
-* Default → `.live` (real filesystem scanners, permission checks, Trash-based cleanup).
+* Default → `.live` (real filesystem scanners, permission checks, live cleanup).
 * `--use-demo-scanner` → in-memory `DemoStorageScanner`/`DemoPermissionHandler`/`DemoCleanupService`
   for UI tests. `--complete-demo-scan-immediately` skips the simulated delay.
 
@@ -82,8 +82,13 @@ Tests live in `StorageCleanerTests/` (SwiftPM + xcodebuild) and `StorageCleanerU
 4. **`DashboardViewModel`** — consumes the stream, drives the `ScanPhase` state machine
    (`idle → scanning → results/empty/permissionRequired/failed`), and **merges** partial (per-kind)
    scan results into the existing snapshot rather than replacing it.
-5. **`CleanupService`** — `FileManagerCleanupService` moves files to Trash (never hard-deletes) and
-   reports `CleanupResult`. After deletion the view model recomputes affected findings in place.
+5. **`CleanupService`** — `FileManagerCleanupService` asks `CleanupMethodResolver` for each item's
+   `CleanupMethod`: regenerable content (`RegenerableContentPolicy` — caches, DerivedData, build output
+   beside its manifest) is deleted immediately via `PermanentItemRemover`; everything else moves to
+   Trash. `CleanupRootGuard` refuses essential folders for every caller. It reports a `CleanupResult`
+   whose `DeletedItem`s carry their method, so the UI can show space freed now vs. waiting in Trash
+   (`CleanupNotice`). Confirmation sheets preview the same split via `CleanupPlan`. After deletion the
+   view model recomputes affected findings in place.
 
 ## Adding a storage category
 
@@ -107,7 +112,7 @@ Mirror it with a test under `StorageCleanerTests/`.
   installed versions — new tools are added by extending its descriptor lists. Coverage spans nvm,
   Volta, fnm, Bun & Deno for Node; pyenv for Python; rbenv & RVM for Ruby; rustup for Rust; goenv &
   GVM for Go; phpenv & Laravel Herd for PHP; local .NET SDK installs; Jabba, jEnv & SDKMAN for Java;
-  GHCup & Stack for Haskell; FVM and hand-cloned SDKs for Flutter; Bun's toolchain cache; Deno's
+  GHCup & Stack for Haskell; Android SDK NDK & build-tools versions; FVM and hand-cloned SDKs for Flutter; Bun's toolchain cache; Deno's
   versioned binaries; Homebrew versioned formulae (`php@8.1`, `node@18`, …); asdf & mise plugins;
   and system JDKs (which require manual removal). The dedicated `RuntimeVersionsSection` lives
   inside `DeveloperStorageView` (no sidebar entry of its own), the standalone `RuntimeVersionsView`
@@ -121,7 +126,8 @@ Mirror it with a test under `StorageCleanerTests/`.
 * **Persistence** (`SwiftData`: `StoredScan`/`StoredFinding`/`StoredCleanupAction`) is wired via
   `PersistenceController.shared` on the `WindowGroup`.
 
-Scanning is currently read-only inventory; the live `CleanupService` moves to Trash. See `TODO.md` and
+Scanning is read-only inventory; cleanup deletes regenerable content and trashes the rest (see the
+README's "How items are removed"). See `TODO.md` and
 the README's "Detection coverage" section for planned domains and the duplicate content-hash roadmap.
 
 ---

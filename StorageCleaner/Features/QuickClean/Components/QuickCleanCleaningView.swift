@@ -12,7 +12,7 @@ struct QuickCleanCleaningView: View {
             VStack(spacing: 6) {
                 Text("Cleaning \(StorageFormatting.items(itemCount))…")
                     .font(.headline)
-                Text("Moving the selected items to Trash.")
+                Text("Caches are deleted right away; anything else moves to the Trash.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }

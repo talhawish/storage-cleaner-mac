@@ -26,7 +26,6 @@ struct EmulatorsView: View {
         self.canUseProActions = canUseProActions
         self.onRequirePro = onRequirePro
         self.onCleanupComplete = onCleanupComplete
-        viewModel.canDelete = { canUseProActions }
         _viewModel = State(initialValue: viewModel)
     }
 
@@ -58,6 +57,12 @@ struct EmulatorsView: View {
         .toolbar { toolbarContent }
         .onAppear { viewModel.start() }
         .onDisappear { viewModel.cancel() }
+        // The parent rebuilds this view (and a throwaway view model) on every pass, but `@State`
+        // keeps the first one, so the entitlement must be pushed into the retained instance —
+        // otherwise a Pro upgrade made while this screen is open would be silently ignored.
+        .onChange(of: canUseProActions, initial: true) { _, allowed in
+            self.viewModel.canDelete = { allowed }
+        }
         .sheet(isPresented: $viewModel.showConfirmation) {
             EmulatorDeleteConfirmationSheet(
                 images: confirmationImages,

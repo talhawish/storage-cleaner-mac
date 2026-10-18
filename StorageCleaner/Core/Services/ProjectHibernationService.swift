@@ -3,7 +3,7 @@ import Foundation
 /// The result of hibernating a single project.
 struct HibernationOutcome: Identifiable, Sendable {
     let project: ProjectInfo
-    /// Bytes of regenerable dependencies moved to the Trash.
+    /// Bytes of regenerable dependencies removed (deleted, or moved to the Trash).
     let reclaimedBytes: Int64
     /// Number of dependency directories removed.
     let removedDirectoryCount: Int
@@ -23,25 +23,26 @@ struct HibernationSummary: Sendable {
     var succeeded: [HibernationOutcome] { outcomes.filter(\.succeeded) }
     var failed: [HibernationOutcome] { outcomes.filter { !$0.succeeded } }
 
-    /// Bytes reclaimed on disk across every project that hibernated cleanly.
+    /// Bytes reclaimed across every project, including the part of a project that hibernated
+    /// only partially — those directories are gone too.
     var reclaimedBytes: Int64 {
-        succeeded.reduce(0) { $0 + $1.reclaimedBytes }
+        outcomes.reduce(0) { $0 + $1.reclaimedBytes }
     }
 }
 
-/// Hibernates a project by moving its regenerable dependency directories
-/// (`node_modules`, `target`, `.build`, `.gradle`, `vendor`, …) to the Trash,
-/// reclaiming space while leaving every hand-written source file untouched. The
-/// project folder itself is **never** removed, and the Trash provides a restore
-/// path until the user empties it — the dependencies can otherwise be rebuilt
-/// with a single install/build command. Runs off the main actor so the UI is
-/// never blocked.
+/// Hibernates a project by removing its regenerable dependency directories
+/// (`node_modules`, `target`, `.build`, `.gradle`, `vendor`, …), reclaiming space
+/// while leaving every hand-written source file untouched. The project folder
+/// itself is **never** removed. Directories `CleanupMethodResolver` recognizes as
+/// rebuildable are deleted immediately so the space is actually freed; anything
+/// else moves to the Trash. Runs off the main actor so the UI is never blocked.
 actor ProjectHibernationService {
-    /// How a reclaimed dependency directory is removed. Production moves it to
-    /// the Trash so it stays restorable; tests substitute a hard delete to keep
-    /// their fixtures self-contained and avoid touching the real Trash.
+    /// How a reclaimed dependency directory is removed. Production resolves each
+    /// directory's method (delete regenerable output, trash anything else); tests
+    /// substitute a hard delete to keep their fixtures self-contained and avoid
+    /// touching the real Trash.
     enum Removal: Sendable {
-        case trash
+        case resolved(CleanupMethodResolver)
         case delete
     }
 
@@ -49,7 +50,7 @@ actor ProjectHibernationService {
     private let removal: Removal
     private let trashMover: any TrashMoving
 
-    init(removal: Removal = .trash, trashMover: any TrashMoving = WorkspaceTrashMover()) {
+    init(removal: Removal = .resolved(.live), trashMover: any TrashMoving = WorkspaceTrashMover()) {
         self.removal = removal
         self.trashMover = trashMover
     }
@@ -130,7 +131,9 @@ actor ProjectHibernationService {
 
     private func remove(_ url: URL) async throws {
         switch removal {
-        case .trash:
+        case let .resolved(resolver) where resolver.method(for: url) == .deletePermanently:
+            _ = try PermanentItemRemover.remove(url, fileManager: fileManager)
+        case .resolved:
             try await trashMover.moveOneToTrash(url)
         case .delete:
             try fileManager.removeItem(at: url)

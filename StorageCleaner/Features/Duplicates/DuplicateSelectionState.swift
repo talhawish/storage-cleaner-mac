@@ -58,8 +58,12 @@ struct DuplicateSelectionState: Equatable {
         }
     }
 
+    /// Never returns every copy in a group: if the kept copy is no longer a member (e.g. it was
+    /// deleted elsewhere and the group is stale), nothing is removed from that group rather than
+    /// risking the last surviving copy.
     func removalURLs(in group: DuplicateGroup) -> [URL] {
-        group.files.map(\.url).filter { isMarkedForRemoval($0, in: group) }
+        let urls = group.files.map(\.url).filter { isMarkedForRemoval($0, in: group) }
+        return urls.count < group.files.count ? urls : []
     }
 
     func removalURLs(in groups: [DuplicateGroup]) -> [URL] {

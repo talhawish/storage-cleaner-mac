@@ -10,15 +10,20 @@ struct TrashMoveResult: Sendable {
     let destinationBySource: [URL: URL]
     let alreadyMissingSources: Set<URL>
     let error: (any Error)?
+    /// The specific failure for each source that was not moved, keyed by standardized URL, so a
+    /// batch reports each item's own reason instead of the last error for all of them.
+    let errorBySource: [URL: any Error]
 
     init(
         destinationBySource: [URL: URL],
         error: (any Error)?,
-        alreadyMissingSources: Set<URL> = []
+        alreadyMissingSources: Set<URL> = [],
+        errorBySource: [URL: any Error] = [:]
     ) {
         self.destinationBySource = destinationBySource
         self.alreadyMissingSources = alreadyMissingSources
         self.error = error
+        self.errorBySource = errorBySource
     }
 }
 
@@ -74,6 +79,7 @@ struct WorkspaceTrashMover: TrashMoving {
         var successfulCount = 0
         var completedCount = 0
         var alreadyMissingSources: Set<URL> = []
+        var errorBySource: [URL: any Error] = [:]
 
         await withTaskGroup(of: (URL, TrashSingleItemResult).self) { group in
             var pending = urls.makeIterator()
@@ -102,6 +108,7 @@ struct WorkspaceTrashMover: TrashMoving {
                     alreadyMissingSources.insert(source.standardizedFileURL)
                 case let .failed(error):
                     lastError = error
+                    errorBySource[source.standardizedFileURL] = error
                 }
                 progress(completedCount)
                 addNextMove()
@@ -111,7 +118,8 @@ struct WorkspaceTrashMover: TrashMoving {
         return TrashMoveResult(
             destinationBySource: destinationBySource,
             error: successfulCount == urls.count ? nil : (lastError ?? CocoaError(.fileWriteUnknown)),
-            alreadyMissingSources: alreadyMissingSources
+            alreadyMissingSources: alreadyMissingSources,
+            errorBySource: errorBySource
         )
     }
 
@@ -132,10 +140,10 @@ struct WorkspaceTrashMover: TrashMoving {
         var resultingURL: NSURL?
         do {
             try fileManager.trashItem(at: standardized, resultingItemURL: &resultingURL)
+            // Trust the destination macOS reports. Re-checking the source path would misreport a
+            // successful move as a failure whenever a running app immediately re-creates its cache
+            // folder, and a retry would then trash the fresh folder.
             guard let destination = resultingURL as URL? else {
-                return .failed(CocoaError(.fileWriteUnknown))
-            }
-            guard try FileItemExistence.attributes(at: standardized, fileManager: fileManager) == nil else {
                 return .failed(CocoaError(.fileWriteUnknown))
             }
             return .moved(destination)

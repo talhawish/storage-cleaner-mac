@@ -2,10 +2,14 @@ import SwiftUI
 
 struct SystemJunkCleanupPreview: View {
     let urls: [URL]
+    let plan: CleanupPlan?
 
     var body: some View {
+        if let plan {
+            CleanupPlanBreakdown(plan: plan, totalBytes: plan.totalBytes, hasPerItemBytes: true)
+        }
         AppModalSection(
-            title: "Items to move to Trash",
+            title: "Items to clean",
             subtitle: "Protected and macOS-managed items are excluded · Up to 50 shown",
             systemImage: "doc.on.doc.fill",
             tint: AppTheme.rose
@@ -52,6 +56,7 @@ struct SystemJunkCleanupPreview: View {
             }
 
             Spacer()
+            CleanupMethodBadge(method: plan?.method(for: url))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)

@@ -10,23 +10,25 @@ struct CleanupFeedback {
         case cliPrograms
         case runtimeVersions
 
+        /// Files are deleted or trashed per item (see `CleanupMethodResolver`), so file cleanups
+        /// use the method-neutral "cleaned"; the result notice reports the per-method split.
         var successDescription: String {
             switch self {
-            case .trash: "moved to Trash"
+            case .trash: "cleaned"
             case .cliPrograms, .runtimeVersions: "removed"
             }
         }
 
         var failureDescription: String {
             switch self {
-            case .trash: "moved to Trash"
+            case .trash: "cleaned"
             case .cliPrograms, .runtimeVersions: "removed"
             }
         }
 
         var retryTitle: String {
             switch self {
-            case .trash: "Retry Move"
+            case .trash: "Retry Cleanup"
             case .cliPrograms, .runtimeVersions: "Retry Removal"
             }
         }
@@ -37,12 +39,13 @@ struct CleanupFeedback {
     let confirmTitle: String
     let cancelTitle: String
 
-    static func pending(itemCount: Int, bytes: Int64) -> CleanupFeedback {
-        CleanupFeedback(
-            title: "Move \(itemCount) \(Self.itemLabel(itemCount)) to Trash?",
-            message: "This will move \(itemCount) \(Self.itemLabel(itemCount)) to your Trash "
-                + "(\(StorageFormatting.bytes(bytes))). You can recover them from Trash if needed.",
-            confirmTitle: "Move to Trash",
+    /// Confirmation copy for a file cleanup. `plan` is `nil` while it is still being resolved.
+    static func pending(plan: CleanupPlan?, itemCount: Int, bytes: Int64) -> CleanupFeedback {
+        let copy = CleanupPlanCopy(plan: plan, itemCount: itemCount)
+        return CleanupFeedback(
+            title: copy.title + "?",
+            message: "\(copy.subtitle) Total: \(StorageFormatting.bytes(bytes)).",
+            confirmTitle: copy.confirmTitle,
             cancelTitle: "Cancel"
         )
     }

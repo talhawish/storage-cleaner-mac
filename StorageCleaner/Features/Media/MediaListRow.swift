@@ -3,6 +3,7 @@ import SwiftUI
 struct MediaListRow: View {
     let url: URL
     let size: Int64
+    let modificationDate: Date
     let isSelected: Bool
     let onToggle: () -> Void
     let onPreview: () -> Void
@@ -35,7 +36,7 @@ struct MediaListRow: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(StorageFormatting.bytes(size))
                         .font(.callout.monospacedDigit().weight(.medium))
-                    Text(dateString)
+                    Text(modificationDate.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -58,12 +59,4 @@ struct MediaListRow: View {
             Button("Select") { onToggle() }
         }
     }
-
-    private var dateString: String {
-        let date = StorageFormatting.modificationDate(at: url)
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .abbreviated
-        return formatter.localizedString(for: date, relativeTo: .now)
-    }
-
 }

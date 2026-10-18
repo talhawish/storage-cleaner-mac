@@ -19,22 +19,32 @@ enum ProjectDiscoveryTraversalPolicy {
         "target", "dist", "build", "bin", "obj"
     ]
 
-    static func shouldSkipHomeSearch(at directory: URL, fileManager: FileManager) -> Bool {
-        generatedDirectoryNames.contains(directory.lastPathComponent)
-            || isFlutterSDKCheckout(directory, fileManager: fileManager)
-            || isLibraryCacheDirectory(directory)
+    /// macOS app-data stores under any `Library` folder. Projects never live
+    /// there, yet sandboxed containers alone can hold hundreds of thousands of
+    /// entries the Home search would otherwise walk without depth limit.
+    private static let libraryDataDirectoryNames: Set<String> = [
+        "Caches", "Containers", "Group Containers", "Application Support"
+    ]
+
+    /// Non-generated Home folders that never hold maintained projects.
+    private static let homeOnlySkippedDirectoryNames: Set<String> = [".Trash"]
+
+    /// Path-only Home-search pruning: no filesystem access. Callers then read
+    /// the directory once and apply `isFlutterSDKCheckout(_:contents:fileManager:)`.
+    static func shouldSkipHomeSearch(at directory: URL) -> Bool {
+        let name = directory.lastPathComponent
+        return generatedDirectoryNames.contains(name)
+            || homeOnlySkippedDirectoryNames.contains(name)
+            || isLibraryDataDirectory(directory)
             || isToolchainCacheDirectory(directory)
     }
 
-    static func shouldSkipComponent(
-        at directory: URL,
-        rootTechnology: ProjectTechnology,
-        fileManager: FileManager
-    ) -> Bool {
+    /// Path-only component pruning; pair with `isFlutterSDKCheckout` after
+    /// listing the directory.
+    static func shouldSkipComponent(at directory: URL, rootTechnology: ProjectTechnology) -> Bool {
         let name = directory.lastPathComponent
         guard !generatedDirectoryNames.contains(name),
               !componentOnlyDirectoryNames.contains(name),
-              !isFlutterSDKCheckout(directory, fileManager: fileManager),
               !isToolchainCacheDirectory(directory) else {
             return true
         }
@@ -51,9 +61,33 @@ enum ProjectDiscoveryTraversalPolicy {
         }
     }
 
-    private static func isLibraryCacheDirectory(_ directory: URL) -> Bool {
-        directory.lastPathComponent == "Caches"
-            && directory.deletingLastPathComponent().lastPathComponent == "Library"
+    /// A cloned Flutter SDK (`bin/flutter`, `packages/flutter/lib`, and
+    /// `engine/` or `dev/`). Gated on the caller's listing so ordinary
+    /// directories cost no extra syscalls.
+    static func isFlutterSDKCheckout(
+        _ directory: URL,
+        contents: ProjectDirectoryContents,
+        fileManager: FileManager
+    ) -> Bool {
+        let names = contents.fileNames
+        guard names.contains("bin"),
+              names.contains("packages"),
+              names.contains("engine") || names.contains("dev") else { return false }
+        let binFlutter = directory.appending(path: "bin/flutter")
+        let frameworkLibrary = directory.appending(path: "packages/flutter/lib", directoryHint: .isDirectory)
+        return fileManager.fileExists(atPath: binFlutter.path)
+            && fileManager.fileExists(atPath: frameworkLibrary.path)
+    }
+
+    private static func isLibraryDataDirectory(_ directory: URL) -> Bool {
+        let name = directory.lastPathComponent
+        let parent = directory.deletingLastPathComponent()
+        if parent.lastPathComponent == "Library" {
+            return libraryDataDirectoryNames.contains(name)
+        }
+        return name == "CoreSimulator"
+            && parent.lastPathComponent == "Developer"
+            && parent.deletingLastPathComponent().lastPathComponent == "Library"
     }
 
     private static func isToolchainCacheDirectory(_ directory: URL) -> Bool {
@@ -65,16 +99,5 @@ enum ProjectDiscoveryTraversalPolicy {
         if suffix == ["Library", "Android", "sdk"] { return true }
         if Array(components.suffix(2)) == ["Android", "Sdk"] { return true }
         return false
-    }
-
-    private static func isFlutterSDKCheckout(_ directory: URL, fileManager: FileManager) -> Bool {
-        let binFlutter = directory.appending(path: "bin/flutter")
-        let frameworkLibrary = directory.appending(path: "packages/flutter/lib", directoryHint: .isDirectory)
-        let engine = directory.appending(path: "engine", directoryHint: .isDirectory)
-        let dev = directory.appending(path: "dev", directoryHint: .isDirectory)
-
-        return fileManager.fileExists(atPath: binFlutter.path)
-            && fileManager.fileExists(atPath: frameworkLibrary.path)
-            && (fileManager.fileExists(atPath: engine.path) || fileManager.fileExists(atPath: dev.path))
     }
 }

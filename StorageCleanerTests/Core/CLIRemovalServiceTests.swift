@@ -145,13 +145,28 @@ final class CLIRemovalServiceTests: XCTestCase {
         let recorder = Recorder()
         recorder.linkDirectories = [binDir]
         recorder.symlinksByDirectory = [binDir: [dangling, healthy]]
-        recorder.danglingSymlinks = [dangling]
+        recorder.danglingDestinations = [dangling: cellarFormula.appendingPathComponent("2.45/bin/git")]
 
         let service = makeService(recorder: recorder)
         _ = await service.remove([cellarFormula])
 
         XCTAssertEqual(recorder.removedSymlinks, [dangling])
         XCTAssertFalse(recorder.removedSymlinks.contains(healthy), "Valid symlinks must be preserved")
+    }
+
+    func testSweepPreservesBrokenSymlinksUnrelatedToTheRemovedItem() async {
+        let binDir = URL(fileURLWithPath: "/opt/homebrew/bin")
+        let unrelated = binDir.appendingPathComponent("tool-on-unmounted-volume")
+
+        let recorder = Recorder()
+        recorder.linkDirectories = [binDir]
+        recorder.symlinksByDirectory = [binDir: [unrelated]]
+        recorder.danglingDestinations = [unrelated: URL(fileURLWithPath: "/Volumes/External/bin/tool")]
+
+        let service = makeService(recorder: recorder)
+        _ = await service.remove([cellarFormula])
+
+        XCTAssertTrue(recorder.removedSymlinks.isEmpty, "Only links into the removed item may be deleted")
     }
 
     // MARK: - Misc
@@ -226,7 +241,7 @@ final class CLIRemovalServiceTests: XCTestCase {
         let recorder = Recorder()
         recorder.executableTools = [npm]
         recorder.symlinksByDirectory = [binDir: [dangling]]
-        recorder.danglingSymlinks = [dangling]
+        recorder.danglingDestinations = [dangling: pkg.appendingPathComponent("lib/bin/firebase.js")]
         let service = makeService(recorder: recorder)
 
         let result = await service.remove([pkg])
@@ -308,7 +323,7 @@ final class CLIRemovalServiceTests: XCTestCase {
             trashItem: { url in try recorder.recordTrash(url) },
             homebrewLinkDirectories: { recorder.linkDirectories },
             symlinks: { recorder.symlinksByDirectory[$0] ?? [] },
-            isDangling: { recorder.danglingSymlinks.contains($0) },
+            danglingDestination: { recorder.danglingDestinations[$0] },
             removeSymlink: { recorder.recordRemovedSymlink($0) },
             isExecutable: { recorder.executableTools.contains($0) },
             itemExists: { recorder.existingItems.contains($0) },
@@ -328,7 +343,7 @@ private final class Recorder: @unchecked Sendable {
     var trashError: Error?
     var linkDirectories: [URL] = []
     var symlinksByDirectory: [URL: [URL]] = [:]
-    var danglingSymlinks: Set<URL> = []
+    var danglingDestinations: [URL: URL] = [:]
     var executableTools: Set<URL> = []
     var existingItems: Set<URL> = []
     var userBinDirectories: [URL] = []

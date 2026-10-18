@@ -1,6 +1,10 @@
 import Foundation
 
 enum ProjectDependencyRules {
+    static let packageJSONFileName = "package.json"
+    static let composerJSONFileName = "composer.json"
+    private static let composerVendorDirectoryName = "vendor"
+
     /// `true` when a package is declared in a package.json dependency section.
     /// Parsing keys avoids false positives from project names, scripts, and descriptions.
     static func packageJSONContains(
@@ -15,7 +19,7 @@ enum ProjectDependencyRules {
         at directory: URL,
         fileManager: FileManager = .default
     ) -> Set<String> {
-        guard let data = fileManager.contents(atPath: directory.appending(path: "package.json").path),
+        guard let data = fileManager.contents(atPath: directory.appending(path: packageJSONFileName).path),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return []
         }
@@ -26,16 +30,23 @@ enum ProjectDependencyRules {
             }
     }
 
-    static func isComposerProject(at directory: URL, fileManager: FileManager = .default) -> Bool {
-        fileManager.fileExists(atPath: directory.appending(path: "composer.json").path)
-            || isComposerVendorDirectory(directory.appending(path: "vendor", directoryHint: .isDirectory))
+    /// `composer.json`, or a `vendor/autoload.php` left by Composer. Gated on
+    /// the already-read listing so non-PHP directories cost no extra syscalls.
+    static func isComposerProject(
+        at directory: URL,
+        contents: ProjectDirectoryContents,
+        fileManager: FileManager = .default
+    ) -> Bool {
+        if contents.fileNames.contains(composerJSONFileName) { return true }
+        guard contents.fileNames.contains(composerVendorDirectoryName) else { return false }
+        return fileManager.fileExists(atPath: directory.appending(path: "vendor/autoload.php").path)
     }
 
     static func composerJSONDependencies(
         at directory: URL,
         fileManager: FileManager = .default
     ) -> Set<String> {
-        guard let data = fileManager.contents(atPath: directory.appending(path: "composer.json").path),
+        guard let data = fileManager.contents(atPath: directory.appending(path: composerJSONFileName).path),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return []
         }
@@ -65,10 +76,10 @@ enum ProjectDependencyRules {
     }
 
     static func isComposerVendorDirectory(_ directory: URL, fileManager: FileManager = .default) -> Bool {
-        guard directory.lastPathComponent == "vendor" else { return false }
+        guard directory.lastPathComponent == composerVendorDirectoryName else { return false }
 
         let projectRoot = directory.deletingLastPathComponent()
-        return fileManager.fileExists(atPath: projectRoot.appending(path: "composer.json").path)
+        return fileManager.fileExists(atPath: projectRoot.appending(path: composerJSONFileName).path)
             || fileManager.fileExists(atPath: directory.appending(path: "autoload.php").path)
     }
 
@@ -88,7 +99,35 @@ enum ProjectDependencyRules {
                 || components.suffix(2).elementsEqual(["vendor", "bundle"])
         }
 
-        return technology.dependencyDirectoryNames.contains(directory.lastPathComponent)
+        let name = directory.lastPathComponent
+        guard technology.dependencyDirectoryNames.contains(name) else { return false }
+        return isAnchoredDependency(directory, named: name, projectRoot: projectRoot, fileManager: fileManager)
+    }
+
+    /// Names that are just as common for hand-written folders (`scripts/build`, `src/dist`,
+    /// `tools/bin`). They count only directly under the project root or beside the manifest of
+    /// the tool that generates them, so hibernation never removes source that happens to share
+    /// a name with build output.
+    private static let ambiguousDependencyNames: Set<String> = [
+        "build", "dist", ".cache", "bin", "obj", "packages", "vendor", "target"
+    ]
+
+    /// Python environment folder names; only a real virtual environment (`pyvenv.cfg`) counts,
+    /// never e.g. a `config/env` folder of settings.
+    private static let virtualEnvironmentNames: Set<String> = ["venv", ".venv", "env"]
+
+    private static func isAnchoredDependency(
+        _ directory: URL,
+        named name: String,
+        projectRoot: URL,
+        fileManager: FileManager
+    ) -> Bool {
+        if virtualEnvironmentNames.contains(name) {
+            return fileManager.fileExists(atPath: directory.appending(path: "pyvenv.cfg").path)
+        }
+        guard ambiguousDependencyNames.contains(name) else { return true }
+        return directory.deletingLastPathComponent().matchesFilesystemURL(projectRoot)
+            || RegenerableContentPolicy.isRegenerable(directory, fileManager: fileManager)
     }
 
     static func isDependencyDirectory(

@@ -229,7 +229,7 @@ private extension StorageFindingKind {
         case .dockerArtifacts: .containers
         case .flutterArtifacts, .reactNativeArtifacts, .androidStudioArtifacts, .androidPackages: .mobileDevelopment
         case .aiModelCaches, .localAIModels: .artificialIntelligence
-        case .largeFolders: .otherCaches
+        case .largeFolders, .developerToolCaches: .otherCaches
         case .largeFiles, .largeVideos, .screenRecordings: .media
         case .largePhotos, .duplicatePhotos: .photos
         case .duplicateDocuments, .junkFiles: .documents

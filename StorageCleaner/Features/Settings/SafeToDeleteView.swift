@@ -372,7 +372,6 @@ struct SafeToDeleteView: View {
         switch category {
         case .developerTools: "chevron.left.forwardslash.chevron.right"
         case .caches: "archivebox.fill"
-        case .media: "photo.on.rectangle.angled"
         case .system: "gearshape.fill"
         case .emulators: "apps.iphone"
         }
@@ -382,7 +381,6 @@ struct SafeToDeleteView: View {
         switch category {
         case .developerTools: AppTheme.accent
         case .caches: AppTheme.orange
-        case .media: AppTheme.pink
         case .system: .secondary
         case .emulators: AppTheme.mint
         }

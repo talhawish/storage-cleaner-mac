@@ -25,6 +25,35 @@ final class DetailDirectoryChildrenTests: XCTestCase {
         XCTAssertEqual(level.urls.map(\.lastPathComponent), ["visible.txt"])
     }
 
+    func testHasChildrenMatchesLevelWithoutListingEverything() throws {
+        let root = try temporaryDirectory()
+        let empty = root.appending(path: "empty", directoryHint: .isDirectory)
+        let hiddenOnly = root.appending(path: "hidden-only", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: hiddenOnly, withIntermediateDirectories: true)
+        try Data().write(to: hiddenOnly.appending(path: ".model.gguf"))
+        let file = root.appending(path: "file.txt")
+        try Data().write(to: file)
+
+        XCTAssertTrue(DetailDirectoryChildren.hasChildren(for: root))
+        XCTAssertFalse(DetailDirectoryChildren.hasChildren(for: empty))
+        XCTAssertFalse(DetailDirectoryChildren.hasChildren(for: file))
+        XCTAssertFalse(DetailDirectoryChildren.hasChildren(for: root.appending(path: "missing")))
+        XCTAssertFalse(DetailDirectoryChildren.hasChildren(for: hiddenOnly))
+        XCTAssertTrue(DetailDirectoryChildren.hasChildren(for: hiddenOnly, includingHiddenFiles: true))
+        XCTAssertEqual(
+            DetailDirectoryChildren.hasChildren(for: hiddenOnly),
+            DetailDirectoryChildren.level(for: hiddenOnly) != nil
+        )
+    }
+
+    func testHiddenFilesAreIncludedOnlyForStorageThatHidesInDotfiles() {
+        XCTAssertTrue(DetailDirectoryChildren.includesHiddenFiles(for: .largeFolders))
+        XCTAssertTrue(DetailDirectoryChildren.includesHiddenFiles(for: .localAIModels))
+        XCTAssertTrue(DetailDirectoryChildren.includesHiddenFiles(for: .aiModelCaches))
+        XCTAssertFalse(DetailDirectoryChildren.includesHiddenFiles(for: .xcodeArtifacts))
+    }
+
     private func temporaryDirectory() throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appending(path: UUID().uuidString, directoryHint: .isDirectory)

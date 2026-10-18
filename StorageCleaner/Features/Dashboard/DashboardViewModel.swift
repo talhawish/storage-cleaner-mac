@@ -45,6 +45,9 @@ final class DashboardViewModel {
     /// showing the failure. `AppShellView` presents it as a single app-wide
     /// sheet with a retry action; views clear it (or the sheet's dismiss does).
     var cleanupFailure: CleanupFailurePrompt?
+    /// Set after a cleanup removes something, unless the calling flow shows its own summary
+    /// (Quick Clean). `AppShellView` presents it as a transient banner.
+    var cleanupNotice: CleanupNotice?
     /// Latest disk-space snapshot for the startup volume. Refreshed on init,
     /// after every scan completes, and after every successful cleanup. Drives
     /// the home screen "Storage Status" card and the Quick Clean success

@@ -18,7 +18,7 @@ final class ProjectTrashMoverTests: XCTestCase {
     func testHibernationUsesSharedTrashMoverForDependencies() async throws {
         let project = try makeProject(named: "hibernate")
         let mover = ProjectRecordingTrashMover(destinationDirectory: root.appending(path: "recycled"))
-        let service = ProjectHibernationService(removal: .trash, trashMover: mover)
+        let service = ProjectHibernationService(removal: .resolved(.trashOnlyForTesting), trashMover: mover)
 
         let outcome = await service.hibernate(project)
 
@@ -35,7 +35,7 @@ final class ProjectTrashMoverTests: XCTestCase {
             verify: { _ in }
         )
         let service = ProjectCompressionService(
-            removal: .trash,
+            removal: .resolved(.trashOnlyForTesting),
             command: command,
             trashMover: mover
         )
@@ -93,4 +93,9 @@ private final class ProjectRecordingTrashMover: TrashMoving, @unchecked Sendable
             return TrashMoveResult(destinationBySource: destinations, error: error)
         }
     }
+}
+
+extension CleanupMethodResolver {
+    /// Routes everything outside a Trash through the Trash mover, regardless of the user setting.
+    static let trashOnlyForTesting = CleanupMethodResolver(deletesRegenerableItemsPermanently: { false })
 }

@@ -16,7 +16,7 @@ struct CompressionSuccessSheet: View {
                     iconSystemName: "checkmark.seal.fill",
                     iconTint: AppTheme.mint,
                     title: "Project Archived",
-                    subtitle: "Reclaimed \(StorageFormatting.bytes(outcome.totalReclaimedBytes))",
+                    subtitle: "Saves \(StorageFormatting.bytes(outcome.totalReclaimedBytes)) once the Trash is emptied",
                     trailing: nil,
                     showsCloseButton: true
                 )
@@ -50,8 +50,9 @@ struct CompressionSuccessSheet: View {
                         AppModalBanner(
                             systemImage: "trash",
                             tint: AppTheme.mint,
-                            text: "The original folder is in the Trash. "
-                                + "Rebuild dependencies with a single install command."
+                            text: "The original folder is in the Trash so your source stays restorable; "
+                                + "empty the Trash to free its space. "
+                                + HibernationCopy.rebuildNote
                         )
                     }
                     .padding(AppTheme.Spacing.extraLarge)

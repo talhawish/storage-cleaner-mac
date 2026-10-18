@@ -5,7 +5,8 @@ artifacts, package caches, simulators, containers, large videos, large photos, d
 screenshots, loose APKs, browser caches, Trash, local AI models, and other development tools.
 
 > Scanning performs read-only filesystem inspection. Cleanup is a separate, explicit workflow: selected
-> items are confirmed and moved to the macOS Trash so they remain recoverable.
+> items are previewed and confirmed. Regenerable caches and build output are deleted immediately so the
+> space is actually freed; everything else moves to the macOS Trash so it remains recoverable.
 
 ## Current foundation
 
@@ -281,12 +282,34 @@ Storage cleanup is destructive by nature. Production cleanup work must preserve 
 - Scanning is read-only, asynchronous, progress-reporting, and cancelable.
 - A user sees an exact preview and recovery estimate before cleanup.
 - Nothing is permanently deleted without explicit user confirmation.
-- Trash or another recoverable mechanism is preferred where possible.
+- Trash or another recoverable mechanism is used for anything a tool cannot rebuild.
 - Every cleanup produces a detailed audit record.
 - Paths are validated immediately before action to prevent stale or unsafe operations.
 
-Cleanup is always user-initiated and confirmed. Filesystem-backed items move to the Trash whenever
-possible; tool-managed resources such as Docker images, containers, volumes, build cache, and Apple
+Cleanup is always user-initiated and confirmed.
+
+### How items are removed
+
+The Trash lives on the same volume, so trashing a file frees **no** space until the Trash is emptied.
+Each item therefore gets a removal method (`CleanupMethodResolver`), and the confirmation sheet shows
+the split before anything happens ("Delete immediately" vs. "Move to Trash", with sizes):
+
+- **Delete immediately** — content its tool rebuilds on demand, recognized by
+  `RegenerableContentPolicy`: DerivedData, `~/Library/Caches/*`, CoreSimulator caches, Device Support
+  packs, npm/pnpm/yarn/Bun/pip/uv/Cargo/Go/Composer/NuGet/Gradle/pub download caches, and project build
+  folders *only when the generating manifest sits beside them* (`node_modules` + `package.json`, `target`
+  + `Cargo.toml`, `Pods` + `Podfile`, `build` + Gradle/Flutter manifests, `bin`/`obj` + `*.csproj`, …).
+  Items already in the Trash are always removed permanently. Read-only caches (Go's module cache) are
+  handled by `PermanentItemRemover`.
+- **Move to Trash** — everything else: user files, media, duplicates, installers, Xcode archives,
+  toolchains and runtime versions, virtual environments, `~/.m2`, AI models, and anything unrecognized.
+
+Settings → Safety → "Delete caches and build output immediately" (on by default) sends everything to the
+Trash instead. `CleanupRootGuard` refuses, for every caller, the Home folder, its standard top-level
+folders (Desktop, Documents, Downloads, Library, …), system roots, volume roots, and any ancestor of
+them. After every cleanup an app-wide notice reports space freed now versus space waiting in the Trash.
+
+Tool-managed resources such as Docker images, containers, volumes, build cache, and Apple
 simulator runtimes use their owning CLI and are explicitly labeled when removal is permanent. Every
 successful cleanup is written to Cleanup History. File cleanup confirmations use an immutable,
 non-empty selection snapshot and preview the exact names, full paths, item count, and estimated size
@@ -303,9 +326,11 @@ only that file to Trash, so settings and saved data elsewhere remain. A selected
 with all of its contents. Homebrew uninstall does not request `--zap`; any optional cleanup of
 settings and saved data requires a separate, explicit review. System JDKs require manual removal
 and cannot be confirmed for automatic cleanup.
-Standalone CLI tools, Android system images, Device Support packs, and project hibernation and
-compression use the same Finder-style Trash operation as ordinary file cleanup. A move is recorded
-as successful only when macOS returns the item's Trash destination. Failure prompts describe the
+Standalone CLI tools, Android system images, and the original folder of a compressed project use the
+same Finder-style Trash operation as ordinary file cleanup; project hibernation and compression
+resolve each dependency directory through `CleanupMethodResolver` like any other file cleanup. A move
+is recorded as successful when macOS returns the item's Trash destination. After a CLI removal, only
+PATH symlinks that pointed into the removed item are swept; unrelated broken links are left alone. Failure prompts describe the
 actual operation and error; they do not assume every failure is a Full Disk Access problem.
 Cleanup History keeps one latest overall scan snapshot for context and lists only real cleanup
 actions below it; newer full scans replace older scan-only records so routine scanning does not
@@ -378,6 +403,12 @@ The live scanner currently inspects these storage candidate types:
   Downloads, and Desktop
 - Screenshots: desktop screenshots, simulator screenshots, and stale review captures
 - Browser caches: Safari, Chrome, Edge, Firefox, Arc, code caches, and temporary profile data
+- Tool & editor caches (`DeveloperToolCaches`, data-driven): Playwright and Puppeteer browsers,
+  CocoaPods, Go build cache, Yarn v1, node-gyp, TypeScript, Deno, Electron, JetBrains, Bazel,
+  pre-commit, Prisma, Terraform plugins, and the cache folders (never `User/`) of VS Code, Cursor,
+  Windsurf, VSCodium, Antigravity, and Trae. Xcode preview simulators, Playground devices, and the
+  documentation cache are part of Xcode artifacts. All are deleted immediately on cleanup.
+- Android SDK versions: side-by-side NDK and build-tools versions appear under Runtime Versions.
 - Package artifacts: Gradle, Maven, Composer caches and project `vendor` folders, pip, Poetry,
   conda, Cargo, Go, NuGet, and Flutter caches
 - Duplicate runtime versions: multiple installed versions of the same language runtime (Node via

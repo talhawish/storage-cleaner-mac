@@ -23,42 +23,21 @@ struct MediaCategoryView: View {
     @Environment(\.accessibilityReduceMotion)
     private var reduceMotion
 
-    private var allFilePaths: [URL] {
-        findings.flatMap(\.filePaths)
+    /// Built off the main actor in `loadCatalog()`; `nil` until the first build finishes.
+    @State private var catalog: MediaRecordCatalog?
+    /// `catalog` narrowed by the current query; recomputed only when the query or catalog changes.
+    @State private var filteredRecords: [MediaFileRecord] = []
+
+    private var hasFilePaths: Bool {
+        findings.contains { !$0.filePaths.isEmpty }
     }
 
-    private var allRecords: [MediaFileRecord] {
-        let pathBytes = Dictionary(
-            findings.flatMap { finding in
-                finding.pathBytes.map { ($0.key, $0.value) }
-            },
-            uniquingKeysWith: { first, _ in first }
-        )
-        return allFilePaths.map { url in
-            let size = pathBytes[url] ?? StorageFormatting.fileSize(at: url)
-            return MediaFileRecord(
-                url: url,
-                size: size,
-                modificationDate: StorageFormatting.modificationDate(at: url),
-                isVideo: DependencyPaths.Media.videoExtensions.contains(url.pathExtension.lowercased())
-            )
-        }
+    private var filePathCount: Int {
+        findings.reduce(0) { $0 + $1.filePaths.count }
     }
 
-    private var filteredRecords: [MediaFileRecord] {
-        allRecords
-            .filter { record in
-                let matchesSearch = searchText.isEmpty ||
-                    record.url.lastPathComponent.localizedCaseInsensitiveContains(searchText)
-                let matchesFilter: Bool
-                switch mediaFilter {
-                case .all: matchesFilter = true
-                case .images: matchesFilter = !record.isVideo
-                case .videos: matchesFilter = record.isVideo
-                }
-                return matchesSearch && matchesFilter
-            }
-            .sorted(by: sortOption)
+    private var query: MediaRecordQuery {
+        MediaRecordQuery(searchText: searchText, filter: mediaFilter, sortOption: sortOption)
     }
 
     private var visibleRecords: ArraySlice<MediaFileRecord> {
@@ -74,16 +53,7 @@ struct MediaCategoryView: View {
     }
 
     private var selectedTotalSize: Int64 {
-        let sizesByURL = Dictionary(uniqueKeysWithValues: allRecords.map { ($0.url, $0.size) })
-        return selectedURLs.reduce(Int64(0)) { $0 + (sizesByURL[$1] ?? 0) }
-    }
-
-    private var imageCount: Int {
-        allRecords.filter { !$0.isVideo }.count
-    }
-
-    private var videoCount: Int {
-        allRecords.filter(\.isVideo).count
+        catalog?.totalBytes(of: selectedURLs) ?? 0
     }
 
     private var titleAccessibilityID: String {
@@ -95,14 +65,20 @@ struct MediaCategoryView: View {
 
     var body: some View {
         Group {
-            if allFilePaths.isEmpty {
+            if !hasFilePaths {
                 emptyState
+            } else if let catalog {
+                mediaContent(catalog: catalog)
             } else {
-                mediaContent
+                RecordsPreparingView(
+                    title: "Loading \(title)",
+                    message: "File details are read in the background.",
+                    accessibilityLabel: "Loading \(title)"
+                )
             }
         }
         .navigationTitle(title)
-        .navigationSubtitle("\(allFilePaths.count) items · \(StorageFormatting.bytes(totalSize))")
+        .navigationSubtitle("\(filePathCount) items · \(StorageFormatting.bytes(totalSize))")
         .accessibilityIdentifier("media-category-\(titleAccessibilityID)")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -153,6 +129,7 @@ struct MediaCategoryView: View {
             DeleteConfirmationSheet(
                 selectedURLs: request.urls,
                 totalBytes: request.totalBytes,
+                bytesByURL: catalog?.bytesByURL(for: request.urls) ?? [:],
                 onDelete: { performDelete(request) },
                 onCancel: { cleanupRequest = nil }
             )
@@ -169,9 +146,13 @@ struct MediaCategoryView: View {
                 )
             }
         }
-        .onChange(of: searchText) { _, _ in resetPagination() }
-        .onChange(of: sortOption) { _, _ in resetPagination() }
-        .onChange(of: mediaFilter) { _, _ in resetPagination() }
+        .task(id: findings) {
+            await loadCatalog()
+        }
+        .onChange(of: query) { _, _ in
+            refreshFilteredRecords()
+            resetPagination()
+        }
         .onChange(of: viewMode) { _, _ in resetPagination() }
     }
 
@@ -187,14 +168,14 @@ struct MediaCategoryView: View {
         .frame(minHeight: 430)
     }
 
-    private var mediaContent: some View {
+    private func mediaContent(catalog: MediaRecordCatalog) -> some View {
         VStack(spacing: 0) {
             MediaSummaryHeader(
                 title: title,
-                itemCount: allFilePaths.count,
+                itemCount: filePathCount,
                 totalSize: totalSize,
-                imageCount: imageCount,
-                videoCount: videoCount
+                imageCount: catalog.imageCount,
+                videoCount: catalog.videoCount
             )
             MediaFilterBar(searchText: $searchText, mediaFilter: $mediaFilter)
             if isDeleting {
@@ -255,6 +236,7 @@ struct MediaCategoryView: View {
                 MediaListRow(
                     url: record.url,
                     size: record.size,
+                    modificationDate: record.modificationDate,
                     isSelected: selectedURLs.contains(record.url),
                     onToggle: { toggle(record.url) },
                     onPreview: { previewURL = record.url },
@@ -315,6 +297,22 @@ private extension MediaCategoryView {
             selectedURLs.subtract(result.deletedItems.map(\.originalURL))
             isDeleting = false
         }
+    }
+
+    func loadCatalog() async {
+        let findings = findings
+        let loaded = await Task.detached(priority: .utility) {
+            MediaRecordCatalog.build(from: findings)
+        }.value
+        guard !Task.isCancelled else { return }
+
+        catalog = loaded
+        selectedURLs.formIntersection(loaded.urls)
+        refreshFilteredRecords()
+    }
+
+    func refreshFilteredRecords() {
+        filteredRecords = query.apply(to: catalog?.records ?? [])
     }
 
     func resetPagination() {

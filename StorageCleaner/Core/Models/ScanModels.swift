@@ -76,6 +76,7 @@ enum StorageFindingKind: String, CaseIterable, Equatable, Sendable {
     case duplicateDocuments
     case screenshots
     case browserCaches
+    case developerToolCaches
     case pythonDependencies
     case rustDependencies
     case goDependencies
@@ -117,6 +118,7 @@ enum StorageFindingKind: String, CaseIterable, Equatable, Sendable {
         case .duplicateDocuments: "Duplicate documents"
         case .screenshots: "Screenshots"
         case .browserCaches: "Browser caches"
+        case .developerToolCaches: "Tool & editor caches"
         case .pythonDependencies: "Python dependencies"
         case .rustDependencies: "Rust dependencies"
         case .goDependencies: "Go dependencies"
@@ -160,6 +162,8 @@ enum StorageFindingKind: String, CaseIterable, Equatable, Sendable {
         case .duplicateDocuments: "Likely duplicate PDFs, spreadsheets, archives, and repeated downloads"
         case .screenshots: "Desktop screenshots, simulator screenshots, and old review captures"
         case .browserCaches: "Safari, Chrome, Edge, Firefox, Arc, Brave, and Chromium cache folders"
+        case .developerToolCaches:
+            "Playwright & Puppeteer browsers, CocoaPods, Go build, JetBrains, and VS Code / Cursor caches"
         case .pythonDependencies: "pip, Poetry, conda, pyenv, and virtual environment caches"
         case .rustDependencies: "Cargo registry, build artifacts, and installed toolchains"
         case .goDependencies: "Go module cache and downloaded packages"

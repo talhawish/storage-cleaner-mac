@@ -53,11 +53,9 @@ struct LargeFileScanner: StorageCategoryScanning {
 }
 
 struct LargeFileSafetyPolicy: Sendable {
-    private let blockedPathComponents: Set<String> = [
-        ".build", ".git", ".gradle", ".swiftpm", ".venv",
-        "Applications", "Library", "System",
-        "DerivedData", "Pods", "build", "node_modules", "vendor", "venv"
-    ]
+    private let blockedPathComponents = GeneratedDirectoryNames.userFileWalkPruned.union([
+        "Applications", "Library", "System", "build"
+    ])
 
     func isReviewSafeCandidate(_ url: URL) -> Bool {
         let components = PathSafetyComponents.relevantComponents(for: url)

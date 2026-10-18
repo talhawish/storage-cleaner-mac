@@ -9,17 +9,16 @@ struct DuplicateScanExclusionPolicy: Sendable {
         "xcassets", "appiconset", "imageset", "launchimage", "iconset"
     ]
 
-    private static let protectedComponents: Set<String> = [
-        ".build", ".dart_tool", ".git", ".gradle", ".hg", ".swiftpm", ".svn",
-        "DerivedData", "Pods", "__pycache__", "node_modules", "target", "vendor"
-    ]
+    private static let protectedComponents = GeneratedDirectoryNames.userFileWalkPruned.union([
+        ".dart_tool", ".hg", ".svn", "__pycache__", "target"
+    ])
 
-    private let projectRootPaths: [String]
+    /// Standardized project-root paths. A set makes the "is this file inside a
+    /// detected project" check O(path depth) instead of O(project count).
+    private let projectRootPaths: Set<String>
 
     init(projectRoots: [URL]) {
-        projectRootPaths = projectRoots
-            .map { $0.standardizedFileURL.path }
-            .sorted { $0.count > $1.count }
+        projectRootPaths = Set(projectRoots.map { $0.standardizedFileURL.path })
     }
 
     static func detectingProjects(under roots: [URL]) -> DuplicateScanExclusionPolicy {
@@ -29,20 +28,30 @@ struct DuplicateScanExclusionPolicy: Sendable {
     func shouldExclude(_ url: URL) -> Bool {
         let standardizedURL = url.standardizedFileURL
 
-        if isUnderDetectedProject(standardizedURL) {
+        if isUnderDetectedProject(standardizedURL.path) {
             return true
         }
 
         return standardizedURL.pathComponents.contains(where: { component in
             Self.protectedComponents.contains(component)
-                || Self.protectedPathExtensions.contains((component as NSString).pathExtension.lowercased())
+                || (component.contains(".")
+                    && Self.protectedPathExtensions.contains((component as NSString).pathExtension.lowercased()))
         })
     }
 
-    private func isUnderDetectedProject(_ url: URL) -> Bool {
-        let path = url.path
-        return projectRootPaths.contains { rootPath in
-            path == rootPath || path.hasPrefix(rootPath + "/")
+    /// Walks `path` and each of its ancestors, matching the old
+    /// `path == root || path.hasPrefix(root + "/")` rule for every root.
+    private func isUnderDetectedProject(_ path: String) -> Bool {
+        guard !projectRootPaths.isEmpty else { return false }
+        var candidate = Substring(path)
+        while true {
+            if projectRootPaths.contains(String(candidate)) {
+                return true
+            }
+            guard let separator = candidate.lastIndex(of: "/"), separator > candidate.startIndex else {
+                return false
+            }
+            candidate = candidate[..<separator]
         }
     }
 }

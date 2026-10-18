@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Lists eligible app data and stale crash reports from the user's Library and lets the user
-/// review selected items before moving them to Trash.
+/// review selected items before cleaning them. Caches are deleted immediately; everything else is
+/// moved to Trash (see `CleanupMethodResolver`).
 struct SystemJunkView: View {
     let findings: [StorageFinding]
     let onScan: () -> Void
@@ -13,6 +14,8 @@ struct SystemJunkView: View {
     @State private var selectedURLs: Set<URL> = []
     @State private var cleanupRequest: SystemJunkCleanupRequest?
     @State private var cleanupFailureFeedback: CleanupFeedback?
+    /// Resolved off the main actor for the presented request; `nil` while resolving.
+    @State private var cleanupPlan: CleanupPlan?
     @State private var isDeleting = false
     @State private var cleanupProgress = CleanupProgress(
         phase: .preparing,
@@ -135,13 +138,13 @@ struct SystemJunkView: View {
                 message: feedback.message,
                 iconSystemName: "trash.fill",
                 showsCloseButton: !isDeleting,
-                preferredHeight: 520,
+                preferredHeight: 560,
                 confirm: AppModalActionBar.Action(
                     title: isDeleting ? cleanupProgress.message : feedback.confirmTitle,
-                    systemImage: "trash.fill",
+                    systemImage: CleanupPlanCopy(plan: cleanupPlan, itemCount: request.urls.count).confirmSymbolName,
                     isProminent: true,
                     isDestructive: true,
-                    isDisabled: isDeleting,
+                    isDisabled: isDeleting || cleanupPlan == nil,
                     isDefault: true,
                     action: {
                         performCleanup(request)
@@ -150,9 +153,10 @@ struct SystemJunkView: View {
                 cancel: AppModalActionBar.CancelAction(title: feedback.cancelTitle),
                 isProcessing: isDeleting
             ) {
-                SystemJunkCleanupPreview(urls: request.urls)
+                SystemJunkCleanupPreview(urls: request.urls, plan: cleanupPlan)
             }
             .interactiveDismissDisabled(isDeleting)
+            .task(id: request.id) { await resolvePlan(for: request) }
         }
     }
 
@@ -355,10 +359,9 @@ struct SystemJunkView: View {
 
     private var cleanButtonHelp: String {
         if visibleSelectedCount > 0 {
-            return "Move \(visibleSelectedCount) selected "
-                + "\(visibleSelectedCount == 1 ? "item" : "items") to Trash"
+            return "Review and clean \(CleanupPlanCopy.items(visibleSelectedCount)) selected"
         }
-        return "Move every file in this category to Trash"
+        return "Review and clean every item in this category"
     }
 
     private func requestCleanupForSelection() {
@@ -384,7 +387,18 @@ struct SystemJunkView: View {
 
     private func presentCleanupRequest(_ request: SystemJunkCleanupRequest?) {
         cleanupFailureFeedback = nil
+        cleanupPlan = nil
         cleanupRequest = request
+    }
+
+    private func resolvePlan(for request: SystemJunkCleanupRequest) async {
+        let records = request.records
+        cleanupPlan = await Task.detached(priority: .userInitiated) {
+            CleanupMethodResolver.live.plan(
+                for: records.map(\.url),
+                bytesByURL: Dictionary(records.map { ($0.url, $0.bytes) }, uniquingKeysWith: { first, _ in first })
+            )
+        }.value
     }
 }
 
@@ -432,7 +446,7 @@ private extension SystemJunkView {
         if let cleanupFailureFeedback {
             return cleanupFailureFeedback
         }
-        return .pending(itemCount: request.urls.count, bytes: request.bytes)
+        return .pending(plan: cleanupPlan, itemCount: request.urls.count, bytes: request.bytes)
     }
 
     private func performCleanup(_ request: SystemJunkCleanupRequest) {

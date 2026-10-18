@@ -34,6 +34,8 @@ struct InAppSettingsView: View {
     private var appearanceMode: AppearanceMode = .system
     @AppStorage("inactivityThreshold")
     private var inactivityThreshold: InactivityThreshold = .oneMonth
+    @AppStorage(CleanupPreferences.deletesRegenerableItemsKey)
+    private var deletesRegenerableItemsPermanently = CleanupPreferences.deletesRegenerableItemsDefault
     @Bindable var subscriptionController: SubscriptionController
 
     private let contentWidth: CGFloat = 880
@@ -183,9 +185,20 @@ struct InAppSettingsView: View {
             tint: AppTheme.mint
         ) {
             VStack(spacing: AppTheme.Spacing.small) {
+                SettingsToggleRow(
+                    title: "Delete caches and build output immediately",
+                    subtitle: "Trash sits on the same disk, so trashed files free no space until it is emptied. "
+                        + "Caches, DerivedData, node_modules, and other output your tools rebuild skip the Trash. "
+                        + "Everything else always goes to the Trash.",
+                    icon: "bolt.fill",
+                    tint: AppTheme.mint,
+                    isOn: $deletesRegenerableItemsPermanently,
+                    accessibilityIdentifier: "settings-delete-regenerable-immediately"
+                )
+                Divider().padding(.leading, 44)
                 SettingsValueRow(
                     title: "Deletion policy",
-                    value: "Move to Trash",
+                    value: deletesRegenerableItemsPermanently ? "Regenerable: delete · Other: Trash" : "Always Trash",
                     icon: "trash.fill",
                     tint: AppTheme.rose
                 )

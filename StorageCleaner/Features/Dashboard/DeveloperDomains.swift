@@ -10,6 +10,7 @@ enum DeveloperDomains {
         .iosDeviceSupport,
         .dockerArtifacts,
         .flutterArtifacts,
+        .reactNativeArtifacts,
         .androidStudioArtifacts,
         .pythonDependencies,
         .rustDependencies,
@@ -20,6 +21,7 @@ enum DeveloperDomains {
         .gradleDependencies,
         .cliApps,
         .nodeDependencies,
+        .developerToolCaches,
         .runtimeVersions
     ]
 

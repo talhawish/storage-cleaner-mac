@@ -74,9 +74,9 @@ struct DashboardView: View {
                 viewModel: QuickCleanViewModel.make(
                     permissionHandler: viewModel.permissionHandler,
                     onClean: { urls in
-                        // Quick Clean reports failures in its success view,
-                        // so the app-wide failure sheet stays suppressed.
-                        await viewModel.deleteFiles(urls, surfacingFailure: false)
+                        // Quick Clean reports the outcome in its own success view,
+                        // so the app-wide failure sheet and notice stay suppressed.
+                        await viewModel.deleteFiles(urls, surfacingFailure: false, announcingSuccess: false)
                     },
                     volumeProvider: {
                         viewModel.refreshVolumeSnapshot()

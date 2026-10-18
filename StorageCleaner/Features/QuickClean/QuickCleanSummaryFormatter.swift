@@ -10,12 +10,16 @@ enum QuickCleanSummaryFormatter {
             return "Nothing was removed"
         }
         var parts: [String] = []
-        parts.append(
-            "Moved \(StorageFormatting.bytes(result.totalBytesReclaimed)) to Trash"
-        )
+        let freed = result.bytesReclaimed(using: .deletePermanently)
+        let trashed = result.bytesReclaimed(using: .moveToTrash)
+        if result.deletedCount(using: .deletePermanently) > 0 {
+            parts.append("Freed \(StorageFormatting.bytes(freed))")
+        }
+        if result.deletedCount(using: .moveToTrash) > 0 {
+            parts.append("Moved \(StorageFormatting.bytes(trashed)) to Trash")
+        }
         if result.failedCount > 0 {
-            let suffix = result.failedCount == 1 ? "" : "s"
-            parts.append("\(result.failedCount) item\(suffix) could not be moved")
+            parts.append("\(CleanupPlanCopy.items(result.failedCount)) could not be cleaned")
         }
         return parts.joined(separator: " · ")
     }

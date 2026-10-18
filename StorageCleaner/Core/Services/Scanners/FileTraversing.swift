@@ -32,6 +32,36 @@ extension FileSystemCollector: FileTraversing {
     }
 }
 
+/// The per-entry step shared by both user-file walks (`DirectorySnapshotCache`
+/// and `FileSystemCollector.collectFiles`) so they prune and measure
+/// identically.
+enum UserFileWalk {
+    static let resourceKeys: Set<URLResourceKey> = [
+        .isDirectoryKey,
+        .isRegularFileKey,
+        .fileAllocatedSizeKey,
+        .fileSizeKey,
+        .contentModificationDateKey
+    ]
+
+    /// A record for a regular file, or `nil` for anything else. Directories
+    /// in `GeneratedDirectoryNames.userFileWalkPruned` are skipped entirely so
+    /// dependency payloads never cost a stat per file.
+    static func record(for url: URL, in enumerator: FileManager.DirectoryEnumerator) -> FileRecord? {
+        let values = try? url.resourceValues(forKeys: resourceKeys)
+        if values?.isDirectory == true, GeneratedDirectoryNames.userFileWalkPruned.contains(url.lastPathComponent) {
+            enumerator.skipDescendants()
+            return nil
+        }
+        guard values?.isRegularFile == true else { return nil }
+        return FileRecord(
+            url: url,
+            bytes: FileSystemItemSizer.allocatedSize(from: values),
+            modificationDate: values?.contentModificationDate
+        )
+    }
+}
+
 /// One complete, read-only enumeration of a root directory: every regular
 /// file (with prefetched sizes), capped so memory stays bounded on
 /// pathological folders.
@@ -114,14 +144,11 @@ actor DirectorySnapshotCache {
 
     /// Synchronous full walk of one root. Runs on a detached utility task so
     /// the blocking `FileManager` enumeration never occupies a cooperative
-    /// thread that scanners need.
+    /// thread that scanners need. Dependency payloads
+    /// (`GeneratedDirectoryNames.userFileWalkPruned`) are skipped so they can
+    /// neither waste the walk nor exhaust `maxRecordsPerRoot` before real
+    /// user files are reached.
     private static func walk(root: URL) -> DirectorySnapshot {
-        let sizeKeys: Set<URLResourceKey> = [
-            .isRegularFileKey,
-            .fileAllocatedSizeKey,
-            .fileSizeKey,
-            .contentModificationDateKey
-        ]
         let fileManager = FileManager.default
         var records: [FileRecord] = []
         var inspectedItemCount = 0
@@ -130,7 +157,7 @@ actor DirectorySnapshotCache {
         guard fileManager.fileExists(atPath: root.path),
               let enumerator = fileManager.enumerator(
                 at: root,
-                includingPropertiesForKeys: Array(sizeKeys),
+                includingPropertiesForKeys: Array(UserFileWalk.resourceKeys),
                 options: [.skipsHiddenFiles, .skipsPackageDescendants]
               ) else {
             return DirectorySnapshot(root: root, records: [], inspectedItemCount: 0, truncated: false)
@@ -143,14 +170,9 @@ actor DirectorySnapshotCache {
             }
             let hasItem = autoreleasepool {
                 guard let url = enumerator.nextObject() as? URL else { return false }
-                let values = try? url.resourceValues(forKeys: sizeKeys)
-                guard values?.isRegularFile == true else { return true }
+                guard let record = UserFileWalk.record(for: url, in: enumerator) else { return true }
                 inspectedItemCount += 1
-                records.append(FileRecord(
-                    url: url,
-                    bytes: Int64(values?.fileAllocatedSize ?? values?.fileSize ?? 0),
-                    modificationDate: values?.contentModificationDate
-                ))
+                records.append(record)
                 return true
             }
             guard hasItem else { break }

@@ -23,37 +23,65 @@ enum ProjectComponentDiscovery {
                 guard (try? candidate.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else {
                     return true
                 }
-                if ProjectDiscoveryTraversalPolicy.shouldSkipComponent(
-                    at: candidate,
-                    rootTechnology: rootTechnology,
-                    fileManager: fileManager
-                ) {
+                switch visit(candidate, rootTechnology: rootTechnology, fileManager: fileManager) {
+                case .descend:
+                    break
+                case .prune:
                     enumerator.skipDescendants()
-                    return true
+                case let .component(component):
+                    components.append(component)
+                    enumerator.skipDescendants()
                 }
-
-                let technologies = ProjectDetector.detectAll(at: candidate, fileManager: fileManager)
-                guard let technology = ProjectDetector.primaryTechnology(in: technologies) else { return true }
-                let frameworks = technologies.reduce(into: Set<ProjectFramework>()) { result, stack in
-                    result.formUnion(ProjectFramework.detected(
-                        at: candidate,
-                        technology: stack,
-                        fileManager: fileManager
-                    ))
-                }
-                components.append(ProjectComponentInfo(
-                    name: candidate.lastPathComponent,
-                    path: candidate,
-                    technology: technology,
-                    technologies: technologies,
-                    frameworks: frameworks
-                ))
-                enumerator.skipDescendants()
                 return true
             }
             guard hasCandidate else { break }
         }
 
         return components.sorted { $0.path.path < $1.path.path }
+    }
+
+    private enum CandidateVisit {
+        case descend
+        case prune
+        case component(ProjectComponentInfo)
+    }
+
+    /// Path rules first (no I/O), then one listing shared by the Flutter SDK
+    /// check and every project marker.
+    private static func visit(
+        _ candidate: URL,
+        rootTechnology: ProjectTechnology,
+        fileManager: FileManager
+    ) -> CandidateVisit {
+        if ProjectDiscoveryTraversalPolicy.shouldSkipComponent(at: candidate, rootTechnology: rootTechnology) {
+            return .prune
+        }
+        guard let contents = ProjectDetector.directoryContents(at: candidate, fileManager: fileManager) else {
+            return .descend
+        }
+        if ProjectDiscoveryTraversalPolicy.isFlutterSDKCheckout(
+            candidate,
+            contents: contents,
+            fileManager: fileManager
+        ) {
+            return .prune
+        }
+
+        let technologies = ProjectDetector.detectAll(at: candidate, contents: contents, fileManager: fileManager)
+        guard let technology = ProjectDetector.primaryTechnology(in: technologies) else { return .descend }
+        let frameworks = technologies.reduce(into: Set<ProjectFramework>()) { result, stack in
+            result.formUnion(ProjectFramework.detected(
+                at: candidate,
+                technology: stack,
+                fileManager: fileManager
+            ))
+        }
+        return .component(ProjectComponentInfo(
+            name: candidate.lastPathComponent,
+            path: candidate,
+            technology: technology,
+            technologies: technologies,
+            frameworks: frameworks
+        ))
     }
 }

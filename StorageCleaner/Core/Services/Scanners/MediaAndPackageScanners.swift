@@ -151,16 +151,22 @@ struct LargeVideoScanner: StorageCategoryScanning {
             DependencyPaths.home("Downloads"),
             DependencyPaths.home("Desktop")
         ]),
+        minimumBytes: Int64 = LargeFileThreshold.collectionFloor.bytes,
         collector: any FileTraversing
     ) {
+        // Same floor and largest-first retention as Large Files, which
+        // displays these results: without them the 2,000-file cap kept
+        // whichever small clips were enumerated first.
         scanner = FilePatternScanner(
             kind: .largeVideos,
             domain: .media,
             roots: roots,
             safety: .review,
-            collector: collector
+            collector: collector,
+            prioritizeLargest: true
         ) { record in
-            DependencyPaths.Media.videoExtensions.contains(record.pathExtensionLowercased)
+            record.bytes >= minimumBytes
+                && DependencyPaths.Media.videoExtensions.contains(record.pathExtensionLowercased)
         }
     }
 
@@ -213,16 +219,20 @@ struct LargePhotoScanner: StorageCategoryScanning {
             DependencyPaths.home("Downloads"),
             DependencyPaths.home("Desktop")
         ]),
+        minimumBytes: Int64 = LargeFileThreshold.collectionFloor.bytes,
         collector: any FileTraversing
     ) {
+        // See `LargeVideoScanner`: same floor and retention as Large Files.
         scanner = FilePatternScanner(
             kind: .largePhotos,
             domain: .photos,
             roots: roots,
             safety: .review,
-            collector: collector
+            collector: collector,
+            prioritizeLargest: true
         ) { record in
-            DependencyPaths.Media.allImageExtensions.contains(record.pathExtensionLowercased)
+            record.bytes >= minimumBytes
+                && DependencyPaths.Media.allImageExtensions.contains(record.pathExtensionLowercased)
         }
     }
 

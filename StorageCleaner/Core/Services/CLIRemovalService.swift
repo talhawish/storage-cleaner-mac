@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 enum CLIRemovalError: Error, LocalizedError, Equatable {
@@ -57,9 +58,11 @@ struct CLIRemovalService: Sendable {
     var homebrewLinkDirectories: @Sendable () -> [URL]
     /// Lists the immediate symlinks within a directory.
     var symlinks: @Sendable (_ directory: URL) -> [URL]
-    /// True when a symlink's destination no longer exists (i.e. it is dangling).
-    var isDangling: @Sendable (_ symlink: URL) -> Bool
-    /// Permanently removes a broken symlink (it points to nothing, so this is safe).
+    /// The resolved destination of a symlink whose target is confirmed missing (`ENOENT`), or
+    /// `nil` for a healthy link or one whose target cannot be inspected (unmounted volume,
+    /// sandbox denial) — those are never treated as broken.
+    var danglingDestination: @Sendable (_ symlink: URL) -> URL?
+    /// Permanently removes a broken symlink that pointed into a removed item.
     var removeSymlink: @Sendable (_ symlink: URL) throws -> Void
     /// True when a path is an existing executable file.
     var isExecutable: @Sendable (_ url: URL) -> Bool
@@ -77,8 +80,8 @@ struct CLIRemovalService: Sendable {
         /// Bin/link directories swept for dangling symlinks once removals finish.
         var directoriesToSweep: Set<URL> = []
 
-        mutating func removed(_ url: URL, _ size: Int64) {
-            deletedItems.append(DeletedItem(originalURL: url, bytesReclaimed: size))
+        mutating func removed(_ url: URL, _ size: Int64, method: CleanupMethod) {
+            deletedItems.append(DeletedItem(originalURL: url, bytesReclaimed: size, method: method))
             deletedURLs.append(url)
         }
 
@@ -108,12 +111,13 @@ struct CLIRemovalService: Sendable {
             }
         }
 
-        // Any removal can orphan a PATH symlink, so always sweep the user bin dirs.
-        // The sweep only deletes already-dangling links, so this is safe.
+        // Any removal can orphan a PATH symlink, so always sweep the user bin dirs. The sweep only
+        // deletes links that are dangling *because of this removal*: unrelated broken links are
+        // the user's business and are left alone.
         if !outcome.deletedURLs.isEmpty {
             outcome.directoriesToSweep.formUnion(userBinDirectories())
         }
-        sweepBrokenSymlinks(in: outcome.directoriesToSweep)
+        sweepBrokenSymlinks(in: outcome.directoriesToSweep, pointingInto: outcome.deletedURLs)
 
         return CleanupResult(
             deletedURLs: outcome.deletedURLs,
@@ -143,7 +147,8 @@ struct CLIRemovalService: Sendable {
         let size = measure(url)
         let output = await runCommand(brew, ["uninstall", isCask ? "--cask" : "--formula", name])
         if output.succeeded && !itemExists(url) {
-            outcome.removed(url, size)
+            // Package-manager uninstalls delete the files outright; the space is free immediately.
+            outcome.removed(url, size, method: .deletePermanently)
         } else {
             outcome.recordFailure(url, CLIRemovalError.homebrewUninstallFailed(
                 name: name,
@@ -173,7 +178,8 @@ struct CLIRemovalService: Sendable {
         let size = measure(url)
         let output = await runCommand(tool, plan.arguments)
         if output.succeeded && !itemExists(url) {
-            outcome.removed(url, size)
+            // Package-manager uninstalls delete the files outright; the space is free immediately.
+            outcome.removed(url, size, method: .deletePermanently)
         } else {
             outcome.recordFailure(url, CLIRemovalError.nodeUninstallFailed(
                 package: plan.packageName,
@@ -188,15 +194,20 @@ struct CLIRemovalService: Sendable {
         let size = measure(url)
         do {
             try await trashItem(url)
-            outcome.removed(url, size)
+            outcome.removed(url, size, method: .moveToTrash)
         } catch {
             outcome.recordFailure(url, error)
         }
     }
 
-    private func sweepBrokenSymlinks(in directories: Set<URL>) {
+    private func sweepBrokenSymlinks(in directories: Set<URL>, pointingInto removedURLs: [URL]) {
+        guard !removedURLs.isEmpty else { return }
         for directory in directories {
-            for symlink in symlinks(directory) where isDangling(symlink) {
+            for symlink in symlinks(directory) {
+                guard let destination = danglingDestination(symlink),
+                      removedURLs.contains(where: {
+                          $0.matchesFilesystemURL(destination) || $0.isAncestor(of: destination)
+                      }) else { continue }
                 try? removeSymlink(symlink)
             }
         }
@@ -409,15 +420,17 @@ extension CLIRemovalService {
                 (try? $0.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
             }
         },
-        isDangling: { symlink in
-            let fileManager = FileManager.default
-            guard let destination = try? fileManager.destinationOfSymbolicLink(atPath: symlink.path) else {
-                return false
+        danglingDestination: { symlink in
+            guard let destination = try? FileManager.default.destinationOfSymbolicLink(atPath: symlink.path) else {
+                return nil
             }
             let resolved = destination.hasPrefix("/")
-                ? destination
-                : symlink.deletingLastPathComponent().appendingPathComponent(destination).path
-            return !fileManager.fileExists(atPath: resolved)
+                ? URL(fileURLWithPath: destination)
+                : symlink.deletingLastPathComponent().appendingPathComponent(destination)
+            var status = stat()
+            // Only a definite "no such file" counts; EPERM/EACCES means "can't tell".
+            guard lstat(resolved.path, &status) != 0, errno == ENOENT else { return nil }
+            return resolved.standardizedFileURL
         },
         removeSymlink: { symlink in
             try FileManager.default.removeItem(at: symlink)

@@ -68,14 +68,25 @@ enum FindingFileRecordBuilder {
     }
 
     static func totalSelectedBytes(selectedURLs: Set<URL>, records: [FindingFileRecord]) -> Int64 {
+        let bytesByURL = bytesByURL(for: records)
+        return selectedURLs.reduce(Int64(0)) { total, url in
+            total + (bytesByURL[url] ?? 0)
+        }
+    }
+
+    /// Sizes of `urls` as recorded in `records` (first record wins for a repeated URL), for the
+    /// delete confirmation's per-item breakdown. URLs without a record are omitted.
+    static func bytesByURL(for urls: [URL], records: [FindingFileRecord]) -> [URL: Int64] {
+        let requested = Set(urls)
+        return bytesByURL(for: records.filter { requested.contains($0.url) })
+    }
+
+    private static func bytesByURL(for records: [FindingFileRecord]) -> [URL: Int64] {
         var bytesByURL: [URL: Int64] = [:]
         for record in records where bytesByURL[record.url] == nil {
             bytesByURL[record.url] = record.bytes
         }
-
-        return selectedURLs.reduce(Int64(0)) { total, url in
-            total + (bytesByURL[url] ?? 0)
-        }
+        return bytesByURL
     }
 }
 
@@ -95,14 +106,26 @@ struct FindingFileRecordsIdentity: Hashable {
 }
 
 struct IdentifiedURLRow: Identifiable, Equatable, Sendable {
-    let id: Int
-    let url: URL
+    /// The URL plus how many times it already appeared earlier in the list. Unique URLs keep the
+    /// same identity when the list is re-sorted or filtered (so row state and animations follow
+    /// the item, not its position); repeated URLs still get distinct identities.
+    struct RowID: Hashable, Sendable {
+        let url: URL
+        let occurrence: Int
+    }
+
+    let id: RowID
+    var url: URL { id.url }
 }
 
 enum URLRowIdentity {
     static func rows(for urls: [URL]) -> [IdentifiedURLRow] {
-        urls.enumerated().map { offset, url in
-            IdentifiedURLRow(id: offset, url: url)
+        var occurrences: [URL: Int] = [:]
+        occurrences.reserveCapacity(urls.count)
+        return urls.map { url in
+            let occurrence = occurrences[url, default: 0]
+            occurrences[url] = occurrence + 1
+            return IdentifiedURLRow(id: IdentifiedURLRow.RowID(url: url, occurrence: occurrence))
         }
     }
 }

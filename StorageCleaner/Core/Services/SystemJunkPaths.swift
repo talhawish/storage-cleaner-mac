@@ -204,8 +204,14 @@ enum SystemJunkPaths {
         // Internal macOS CoreData stores
         "default.store",
         "default.store-shm",
-        "default.store-wal",
-        // Common developer toolchains and background helpers
+        "default.store-wal"
+    ]
+
+    /// Folders that belong to developer tools and background helpers rather than to an app
+    /// bundle. They are never *orphans* (no `.app` will ever match them), but unlike
+    /// `reservedSupportDirectoryNames` they are not macOS-owned, so cleanup may remove them —
+    /// their caches are regenerable (see `RegenerableContentPolicy`).
+    static let knownToolDirectoryNames: Set<String> = DeveloperToolCaches.libraryCacheDirectoryNames.union([
         "Homebrew",
         "SwiftLint",
         "org.swift.swiftpm",
@@ -227,5 +233,5 @@ enum SystemJunkPaths {
         "ms-playwright-go",
         "ZoomUpdater",
         "us.zoom.updater"
-    ]
+    ])
 }

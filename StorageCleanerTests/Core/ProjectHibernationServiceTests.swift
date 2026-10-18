@@ -11,7 +11,7 @@ final class ProjectHibernationServiceTests: XCTestCase {
             .appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: workingDirectory, withIntermediateDirectories: true)
         // Hard-delete in tests so fixtures stay self-contained and the real
-        // Trash is never touched; production defaults to `.trash`.
+        // Trash is never touched; production resolves each directory's method.
         service = ProjectHibernationService(removal: .delete)
     }
 
@@ -76,6 +76,7 @@ final class ProjectHibernationServiceTests: XCTestCase {
             try Data(repeating: 1, count: 3_000).write(to: directory.appending(path: "generated.bin"))
         }
         try "plugins {}".write(to: root.appending(path: "build.gradle.kts"), atomically: true, encoding: .utf8)
+        try "plugins {}".write(to: root.appending(path: "app/build.gradle.kts"), atomically: true, encoding: .utf8)
         let source = root.appending(path: "src/main/App.kt")
         try FileManager.default.createDirectory(
             at: source.deletingLastPathComponent(), withIntermediateDirectories: true
@@ -159,6 +160,7 @@ final class ProjectHibernationServiceTests: XCTestCase {
         let dependencyPath = project.path.appending(path: "node_modules")
         let permissionError = CocoaError(.fileWriteNoPermission)
         let service = ProjectHibernationService(
+            removal: .resolved(.trashOnlyForTesting),
             trashMover: FailingProjectTrashMover(error: permissionError)
         )
 

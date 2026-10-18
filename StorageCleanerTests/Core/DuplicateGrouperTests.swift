@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import XCTest
 @testable import StorageCleaner
@@ -92,5 +93,27 @@ final class DuplicateGrouperTests: XCTestCase {
 
         XCTAssertEqual(groups.count, 2)
         XCTAssertGreaterThan(groups[0].reclaimableBytes, groups[1].reclaimableBytes)
+    }
+
+    /// Content hashes are lowercase SHA-256 hex: the small-file path reuses the
+    /// prefix hash (no second read) and the large-file path streams the whole
+    /// file, and both must match an independent digest of the bytes.
+    func testContentHashesAreLowercaseSHA256HexForBothPaths() async throws {
+        let small = Data((0..<4_000).map { UInt8($0 % 199) })
+        let large = Data((0..<(DuplicateGrouper.prefixByteCount + 9_000)).map { UInt8($0 % 241) })
+        let candidates = [
+            try write("small-1.jpg", data: small),
+            try write("small-2.jpg", data: small),
+            try write("large-1.mp4", data: large),
+            try write("large-2.mp4", data: large)
+        ]
+
+        let groups = await DuplicateGrouper.groups(from: candidates, minimumBytes: 1)
+
+        XCTAssertEqual(Set(groups.map(\.contentHash)), [Self.hex(of: small), Self.hex(of: large)])
+    }
+
+    private static func hex(of data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 }

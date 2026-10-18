@@ -13,9 +13,13 @@ struct CategoryDetailView: View {
     @State private var isDeleting = false
     @State private var showInfo = false
     @State private var fileMetadata: [URL: DetailFileMetadata] = [:]
-    @State private var childLevels: [URL: DetailDirectoryLevel] = [:]
+    @State private var openableURLs: Set<URL> = []
     @State private var directoryStack: [DetailDirectoryLevel] = []
     @State private var removedURLs: Set<URL> = []
+    /// Filtered + sorted rows, recomputed only when `listing` changes; `nil` before the first pass.
+    @State private var listingResult: DetailURLListing.Result?
+    /// The row whose children are being listed, so a double click cannot push twice.
+    @State private var openingURL: URL?
     @Environment(\.accessibilityReduceMotion)
     private var reduceMotion
 
@@ -39,22 +43,21 @@ struct CategoryDetailView: View {
         }
     }
 
-    /// Filter + sort is O(n log n) over potentially thousands of paths, so it
-    /// is computed once per render in `body` and passed down — never accessed
-    /// repeatedly from subviews.
-    private var filteredURLs: [URL] {
-        let urls = currentURLs
-        guard !searchText.isEmpty else { return sortedURLs(from: urls) }
-        let filtered = urls.filter { url in
-            displayName(for: url).localizedCaseInsensitiveContains(searchText)
-                || url.deletingLastPathComponent().path.localizedCaseInsensitiveContains(searchText)
-        }
-        return sortedURLs(from: filtered)
+    /// URLs at the current level, before removals. Unchanged levels share array storage, so
+    /// comparing this for `.task(id:)` on every render is cheap.
+    private var levelURLs: [URL] {
+        directoryStack.last?.urls ?? finding.filePaths
     }
 
-    private var currentURLs: [URL] {
-        let urls = directoryStack.last?.urls ?? finding.filePaths
-        return urls.filter { !removedURLs.contains($0) }
+    private var listing: DetailURLListing {
+        DetailURLListing(
+            urls: levelURLs,
+            removedURLs: removedURLs,
+            searchText: searchText,
+            sortOption: sortOption,
+            metadata: fileMetadata,
+            scanBytes: finding.pathBytes
+        )
     }
 
     private var currentLevelTitle: String {
@@ -62,7 +65,10 @@ struct CategoryDetailView: View {
     }
 
     private var totalSelectedBytes: Int64 {
-        selectedURLs.reduce(Int64(0)) { total, url in total + (fileMetadata[url]?.bytes ?? 0) }
+        let pathBytes = finding.pathBytes
+        return selectedURLs.reduce(Int64(0)) { total, url in
+            total + (DetailMetadataLoader.knownBytes(for: url, loaded: fileMetadata, scanBytes: pathBytes) ?? 0)
+        }
     }
 
     private func allSelected(in visibleURLs: [URL]) -> Bool {
@@ -70,24 +76,34 @@ struct CategoryDetailView: View {
     }
 
     var body: some View {
-        let visibleURLs = filteredURLs
         Group {
             if finding.filePaths.isEmpty {
                 emptyState
+            } else if let listingResult {
+                detailContent(listingResult)
             } else {
-                detailContent(visibleURLs: visibleURLs)
+                RecordsPreparingView(
+                    title: "Loading files",
+                    message: "File details are read in the background.",
+                    accessibilityLabel: "Loading \(finding.kind.title) files"
+                )
             }
         }
         .navigationTitle(finding.kind.title)
         .navigationSubtitle(finding.kind.summary)
         .accessibilityIdentifier("category-detail-\(finding.kind.rawValue)")
         .toolbar {
-            toolbarContent(visibleURLs: visibleURLs)
+            toolbarContent(visibleURLs: listingResult?.urls ?? [])
         }
         .sheet(item: $cleanupRequest) { request in
             DeleteConfirmationSheet(
                 selectedURLs: request.urls,
                 totalBytes: request.totalBytes,
+                bytesByURL: DetailMetadataLoader.knownBytesByURL(
+                    for: request.urls,
+                    loaded: fileMetadata,
+                    scanBytes: finding.pathBytes
+                ),
                 onDelete: { performDelete(request) },
                 onCancel: { cleanupRequest = nil }
             )
@@ -95,7 +111,11 @@ struct CategoryDetailView: View {
         .sheet(isPresented: $showInfo) {
             CategoryInfoSheet(finding: finding)
         }
-        .task(id: currentURLs) {
+        .onChange(of: listing, initial: true) { _, listing in
+            listingResult = listing.result()
+        }
+        // Keyed on the level's URLs only: deletions shrink the list but never add rows to load.
+        .task(id: levelURLs) {
             await loadFileMetadata()
         }
     }
@@ -111,7 +131,7 @@ struct CategoryDetailView: View {
                 }
                 .foregroundStyle(.red)
                 .help("Delete \(selectedURLs.count) selected items")
-                .accessibilityHint("Asks for confirmation, then moves the selected items to the Trash")
+                .accessibilityHint("Asks for confirmation, then cleans up the selected items")
             }
         }
 
@@ -195,13 +215,24 @@ struct CategoryDetailView: View {
         }
     }
 
-    private func pushDirectoryLevel(from url: URL) {
-        // Child levels are populated by `loadFileMetadata()` on a utility task. Never fall back
-        // to synchronous directory enumeration from a row action on the main actor.
-        guard let level = childLevels[url] else { return }
-        directoryStack.append(level)
-        selectedURLs.removeAll()
-        searchText = ""
+    /// Lists the row's children on demand, off the main actor, then drills in.
+    private func openDirectoryLevel(for url: URL) {
+        guard openingURL == nil else { return }
+        openingURL = url
+        let includesHiddenFiles = DetailDirectoryChildren.includesHiddenFiles(for: finding.kind)
+        Task { @MainActor in
+            let level = await Task.detached(priority: .userInitiated) {
+                DetailDirectoryChildren.level(for: url, includingHiddenFiles: includesHiddenFiles)
+            }.value
+            openingURL = nil
+            guard let level else {
+                openableURLs.remove(url)
+                return
+            }
+            directoryStack.append(level)
+            selectedURLs.removeAll()
+            searchText = ""
+        }
     }
 
     private func popDirectoryLevel() {
@@ -211,70 +242,29 @@ struct CategoryDetailView: View {
         searchText = ""
     }
 
-    private func sortedURLs(from urls: [URL]) -> [URL] {
-        switch sortOption {
-        case .sizeDesc:
-            urls.sorted { metadataBytes(for: $0) > metadataBytes(for: $1) }
-        case .sizeAsc:
-            urls.sorted { metadataBytes(for: $0) < metadataBytes(for: $1) }
-        case .nameAsc:
-            urls.sorted {
-                displayName(for: $0).localizedCaseInsensitiveCompare(displayName(for: $1)) == .orderedAscending
-            }
-        case .nameDesc:
-            urls.sorted {
-                displayName(for: $0).localizedCaseInsensitiveCompare(displayName(for: $1)) == .orderedDescending
-            }
-        case .dateAsc:
-            urls.sorted { metadataDate(for: $0) < metadataDate(for: $1) }
-        case .dateDesc:
-            urls.sorted { metadataDate(for: $0) > metadataDate(for: $1) }
-        }
-    }
-
-    /// Reads the modification date from the already-loaded metadata instead of
-    /// stat-ing the file per comparison — a date sort over thousands of rows
-    /// must never do synchronous disk I/O on the main actor.
-    private func metadataDate(for url: URL) -> Date {
-        fileMetadata[url]?.modifiedAt ?? .distantPast
-    }
-
-    private func metadataBytes(for url: URL) -> Int64 {
-        fileMetadata[url]?.bytes ?? 0
-    }
-
-    private func displayName(for url: URL) -> String {
-        fileMetadata[url]?.displayName ?? url.lastPathComponent
-    }
-
+    /// Loads metadata for rows not loaded yet, merging each batch as it arrives so sizes and
+    /// sort order fill in progressively. Rows already loaded (e.g. after a deletion) are skipped.
     private func loadFileMetadata() async {
-        let urls = currentURLs
         let pathBytes = finding.pathBytes
+        let pending = DetailMetadataLoader.pendingURLs(in: levelURLs, loaded: fileMetadata, scanBytes: pathBytes)
+        guard !pending.isEmpty else { return }
+
         let findingKind = finding.kind
-        let includesHiddenFiles = [.largeFolders, .localAIModels, .aiModelCaches].contains(findingKind)
-        let task = Task.detached(priority: .utility) {
-            var metadata: [URL: DetailFileMetadata] = [:]
-            var levels: [URL: DetailDirectoryLevel] = [:]
-            for url in urls {
-                guard !Task.isCancelled else { break }
-                metadata[url] = DetailFileMetadata.load(
-                    for: url,
-                    precomputedBytes: pathBytes[url],
-                    findingKind: findingKind
-                )
-                guard !Task.isCancelled else { break }
-                levels[url] = DetailDirectoryChildren.level(for: url, includingHiddenFiles: includesHiddenFiles)
-            }
-            return (metadata, levels)
+        let includesHiddenFiles = DetailDirectoryChildren.includesHiddenFiles(for: findingKind)
+        let batches = DetailMetadataLoader.batches(for: pending) { url in
+            DetailLoadedItem.load(
+                for: url,
+                precomputedBytes: pathBytes[url],
+                findingKind: findingKind,
+                includingHiddenFiles: includesHiddenFiles
+            )
         }
-        let loaded = await withTaskCancellationHandler {
-            await task.value
-        } onCancel: {
-            task.cancel()
+        for await batch in batches {
+            guard !Task.isCancelled else { return }
+            fileMetadata.merge(batch.mapValues(\.metadata), uniquingKeysWith: { _, new in new })
+            openableURLs.subtract(batch.keys)
+            openableURLs.formUnion(batch.compactMap { $0.value.isOpenable ? $0.key : nil })
         }
-        guard !Task.isCancelled else { return }
-        fileMetadata.merge(loaded.0, uniquingKeysWith: { _, new in new })
-        childLevels.merge(loaded.1, uniquingKeysWith: { _, new in new })
     }
 }
 
@@ -284,8 +274,9 @@ struct CategoryDetailView: View {
 /// under SwiftLint's type-body cap; same-file placement keeps access to the
 /// view's private state.
 extension CategoryDetailView {
-    private func detailContent(visibleURLs: [URL]) -> some View {
-        VStack(spacing: 0) {
+    private func detailContent(_ result: DetailURLListing.Result) -> some View {
+        let visibleURLs = result.urls
+        return VStack(spacing: 0) {
             detailHeader
 
             Divider()
@@ -301,7 +292,7 @@ extension CategoryDetailView {
                     .padding(.bottom, 12)
             }
 
-            selectionBar(visibleURLs: visibleURLs)
+            selectionBar(visibleURLs: visibleURLs, levelCount: result.levelCount)
                 .disabled(isDeleting)
 
             if visibleURLs.isEmpty, !searchText.isEmpty {
@@ -313,12 +304,12 @@ extension CategoryDetailView {
             } else if visibleURLs.isEmpty {
                 EmptyStateView(
                     title: "No files remain",
-                    message: "The files in this category have already been moved to the Trash.",
+                    message: "Everything in this category has been cleaned up.",
                     systemImage: "checkmark.seal.fill",
                     tint: AppTheme.mint
                 )
             } else {
-                fileList(visibleURLs: visibleURLs)
+                fileList(rows: result.rows)
                     .disabled(isDeleting)
             }
         }
@@ -364,7 +355,7 @@ extension CategoryDetailView {
         .background(.ultraThinMaterial)
     }
 
-    private func selectionBar(visibleURLs: [URL]) -> some View {
+    private func selectionBar(visibleURLs: [URL], levelCount: Int) -> some View {
         HStack(spacing: 12) {
             if !directoryStack.isEmpty {
                 directoryBreadcrumb
@@ -378,7 +369,7 @@ extension CategoryDetailView {
 
             Spacer()
 
-            Text("\(visibleURLs.count) of \(currentURLs.count) items")
+            Text("\(visibleURLs.count) of \(levelCount) items")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
         }
@@ -440,9 +431,9 @@ extension CategoryDetailView {
             .contentTransition(.numericText())
     }
 
-    private func fileList(visibleURLs: [URL]) -> some View {
+    private func fileList(rows: [IdentifiedURLRow]) -> some View {
         List {
-            ForEach(URLRowIdentity.rows(for: visibleURLs)) { row in
+            ForEach(rows) { row in
                 let url = row.url
                 FileRowView(
                     url: url,
@@ -450,17 +441,21 @@ extension CategoryDetailView {
                     pathDisplayMode: .fullPath,
                     findingKind: finding.kind,
                     metadata: fileMetadata[url],
-                    canOpen: childLevels[url] != nil,
+                    precomputedBytes: finding.pathBytes[url],
+                    canOpen: openableURLs.contains(url),
                     canRevealInFinder: canUseProActions,
+                    // This view loads metadata for every row in bounded batches; a per-row load
+                    // would re-measure the same folders concurrently.
+                    loadsMissingMetadata: false,
                     onToggle: { toggle(url) },
-                    onOpen: { pushDirectoryLevel(from: url) }
+                    onOpen: { openDirectoryLevel(for: url) }
                 )
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 2, leading: 20, bottom: 2, trailing: 20))
             }
         }
         .listStyle(.plain)
-        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: visibleURLs.count)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: rows.count)
     }
 
     private var emptyState: some View {

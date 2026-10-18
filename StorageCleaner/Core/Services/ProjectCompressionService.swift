@@ -50,11 +50,12 @@ protocol ProjectCompressionServicing: Sendable {
 
 actor ProjectCompressionService: ProjectCompressionServicing {
     /// How the original project folder and the reclaimed dependency
-    /// directories are removed. Production moves them to the Trash so they
-    /// stay restorable; tests substitute a hard delete so their fixtures
-    /// remain self-contained.
+    /// directories are removed. Production always moves the original folder to
+    /// the Trash so the source stays restorable, and resolves each dependency
+    /// directory's method (rebuildable output is deleted so the space is freed);
+    /// tests substitute a hard delete so their fixtures remain self-contained.
     enum Removal: Sendable {
-        case trash
+        case resolved(CleanupMethodResolver)
         case delete
     }
 
@@ -74,7 +75,7 @@ actor ProjectCompressionService: ProjectCompressionServicing {
     /// `/usr/bin/unzip -t` for verification.
     init(
         fileManager: FileManager = .default,
-        removal: Removal = .trash,
+        removal: Removal = .resolved(.live),
         executor: DittoProcessExecutor = DittoProcessExecutor(),
         trashMover: any TrashMoving = WorkspaceTrashMover()
     ) {
@@ -197,7 +198,7 @@ actor ProjectCompressionService: ProjectCompressionServicing {
     private func removeOriginalFolder(context: PipelineContext) async -> CompressionOutcome? {
         let context = context
         do {
-            try await remove(context.project.path)
+            try await removeOriginal(context.project.path)
             return nil
         } catch {
             return makeFailure(
@@ -274,7 +275,7 @@ actor ProjectCompressionService: ProjectCompressionServicing {
                 return result
             }
             do {
-                try await remove(directory)
+                try await removeDependency(directory)
                 result.bytesReclaimed += size
                 result.removedCount += 1
             } catch {
@@ -306,9 +307,21 @@ actor ProjectCompressionService: ProjectCompressionServicing {
         try? fileManager.removeItem(at: url)
     }
 
-    private func remove(_ url: URL) async throws {
+    private func removeDependency(_ url: URL) async throws {
         switch removal {
-        case .trash:
+        case let .resolved(resolver) where resolver.method(for: url) == .deletePermanently:
+            _ = try PermanentItemRemover.remove(url, fileManager: fileManager)
+        case .resolved:
+            try await trashMover.moveOneToTrash(url)
+        case .delete:
+            try fileManager.removeItem(at: url)
+        }
+    }
+
+    /// The original project folder holds hand-written source, so it always goes to the Trash.
+    private func removeOriginal(_ url: URL) async throws {
+        switch removal {
+        case .resolved:
             try await trashMover.moveOneToTrash(url)
         case .delete:
             try fileManager.removeItem(at: url)

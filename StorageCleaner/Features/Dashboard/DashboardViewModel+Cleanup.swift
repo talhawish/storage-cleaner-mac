@@ -42,24 +42,19 @@ extension DashboardViewModel {
         historyStore?.clearHistory()
     }
 
-    /// Moves files to Trash and reconciles findings, audit history, and the
-    /// volume snapshot. When `surfacingFailure` is `true` (the default), a
-    /// partial or total failure raises `cleanupFailure` so `AppShellView`
-    /// presents the app-wide failure sheet. Pass `false` only when the caller
-    /// surfaces the returned `CleanupResult` itself (System Junk, Quick Clean).
+    /// Removes files — regenerable content is deleted immediately, everything else moves to
+    /// Trash (see `CleanupMethodResolver`) — and reconciles findings, audit history, and the
+    /// volume snapshot. When `surfacingFailure` is `true` (the default), a partial or total
+    /// failure raises `cleanupFailure` so `AppShellView` presents the app-wide failure sheet.
+    /// Pass `false` only when the caller surfaces failures itself (System Junk, Quick Clean).
+    /// Pass `announcingSuccess: false` only when the caller shows its own success summary.
     func deleteFiles(
         _ urls: [URL],
         surfacingFailure: Bool = true,
+        announcingSuccess: Bool = true,
         progress: CleanupProgressHandler? = nil
     ) async -> CleanupResult {
-        guard gateCleanup() else {
-            return CleanupResult(
-                deletedURLs: [],
-                deletedItems: [],
-                failedURLs: [],
-                totalBytesReclaimed: 0
-            )
-        }
+        guard gateCleanup() else { return .empty }
         let access = permissionHandler.beginHomeFolderAccess()
         defer { access?.stop() }
         let precomputedBytes = precomputedCleanupBytes(for: urls)
@@ -73,7 +68,11 @@ extension DashboardViewModel {
         } else {
             result = await cleanupService.delete(urls: urls, precomputedBytes: precomputedBytes)
         }
-        await reconcileCleanup(result, failureRoute: surfacingFailure ? .trash : nil)
+        await reconcileCleanup(
+            result,
+            failureRoute: surfacingFailure ? .trash : nil,
+            announcingSuccess: announcingSuccess
+        )
         return result
     }
 
@@ -81,14 +80,7 @@ extension DashboardViewModel {
     /// trashing) so nothing is left abandoned, then reconciles the `cliApps` finding
     /// and records history. Returns the result so the caller can refresh its view.
     func removeCLIPrograms(_ urls: [URL]) async -> CleanupResult {
-        guard gateCleanup() else {
-            return CleanupResult(
-                deletedURLs: [],
-                deletedItems: [],
-                failedURLs: [],
-                totalBytesReclaimed: 0
-            )
-        }
+        guard gateCleanup() else { return .empty }
         let access = permissionHandler.beginHomeFolderAccess()
         defer { access?.stop() }
         let result = await cliRemovalService.remove(urls)
@@ -96,18 +88,12 @@ extension DashboardViewModel {
         return result
     }
 
+    /// Removes older runtime versions (Homebrew kegs via `brew uninstall`, everything else to Trash)
     /// and reconciles the `runtimeVersions` finding. Recorded as a `.runtimeVersions`
     /// audit entry so Cleanup History reflects what was reclaimed. Returns the result
     /// so the caller can refresh its view.
     func removeRuntimeVersions(_ urls: [URL]) async -> CleanupResult {
-        guard gateCleanup() else {
-            return CleanupResult(
-                deletedURLs: [],
-                deletedItems: [],
-                failedURLs: [],
-                totalBytesReclaimed: 0
-            )
-        }
+        guard gateCleanup() else { return .empty }
         let access = permissionHandler.beginHomeFolderAccess()
         defer { access?.stop() }
         let result = await cliRemovalService.remove(urls)
@@ -145,6 +131,15 @@ extension DashboardViewModel {
             failedURLs: [],
             totalBytesReclaimed: result.totalBytesReclaimed
         )
+        // `simctl` deletes runtimes and devices outright; only Trash-backed images stay allocated.
+        let trashed = removedImages.filter { $0.trashDirectoryURL != nil }
+        let freed = removedImages.filter { $0.trashDirectoryURL == nil }
+        cleanupNotice = CleanupNotice(
+            freedBytes: freed.reduce(0) { $0 + $1.bytes },
+            freedCount: freed.count,
+            trashedBytes: trashed.reduce(0) { $0 + $1.bytes },
+            trashedCount: trashed.count
+        )
 
         await refreshVolumeSnapshotAsync()
         recordEmulatorCleanupAudit(removedImages)
@@ -168,9 +163,13 @@ extension DashboardViewModel {
     private func reconcileCleanup(
         _ result: CleanupResult,
         auditKind: StorageFindingKind? = nil,
-        failureRoute: CleanupFailurePrompt.RetryRoute? = nil
+        failureRoute: CleanupFailurePrompt.RetryRoute? = nil,
+        announcingSuccess: Bool = true
     ) async {
         lastCleanupResult = result
+        if announcingSuccess, let notice = CleanupNotice(result: result) {
+            cleanupNotice = notice
+        }
         // Raise the failure prompt before the empty-deletions guard: an
         // all-failed cleanup is exactly the case the user must hear about.
         if let failureRoute, result.failedCount > 0 {
@@ -219,25 +218,28 @@ extension DashboardViewModel {
     /// enumerate, especially for System Junk where one action can contain thousands of cache
     /// folders; measuring them again immediately before moving them to Trash made the cleanup
     /// modal appear stuck and delayed the actual move.
-    private func precomputedCleanupBytes(for urls: [URL]) -> [URL: Int64] {
+    func precomputedCleanupBytes(for urls: [URL]) -> [URL: Int64] {
         guard let snapshot else { return [:] }
-        let requestedPaths = Set(urls.map(\.standardizedFileURL))
-        return Dictionary(
-            snapshot.findings.flatMap { finding in
-                finding.pathBytes.compactMap { url, bytes in
-                    let standardizedURL = url.standardizedFileURL
-                    guard requestedPaths.contains(standardizedURL) else { return nil }
-                    return (standardizedURL, bytes)
+        // Selected URLs come straight from findings, so direct dictionary hits are the norm; this
+        // stays O(selected × findings) instead of standardizing every scanned path on the main actor.
+        var bytesByURL: [URL: Int64] = [:]
+        for url in urls {
+            let standardized = url.standardizedFileURL
+            for finding in snapshot.findings {
+                if let bytes = finding.pathBytes[url] ?? finding.pathBytes[standardized] {
+                    bytesByURL[standardized] = bytes
+                    break
                 }
-            },
-            uniquingKeysWith: { first, _ in first }
-        )
+            }
+        }
+        return bytesByURL
     }
 
     private func pruneSnapshot(reclaimedBytesByURL: [URL: Int64]) {
         guard let currentSnapshot = snapshot, !reclaimedBytesByURL.isEmpty else { return }
+        let deletedPaths = Set(reclaimedBytesByURL.keys.map(\.normalizedFilesystemPath))
         let updatedFindings = currentSnapshot.findings.compactMap { finding in
-            pruneDeletedPaths(from: finding, reclaimedBytesByURL: reclaimedBytesByURL)
+            pruneDeletedPaths(from: finding, reclaimedBytesByURL: reclaimedBytesByURL, deletedPaths: deletedPaths)
         }
         snapshot = ScanSnapshot(
             findings: updatedFindings,
@@ -280,7 +282,8 @@ extension DashboardViewModel {
     /// Returns `nil` when the finding has no remaining paths.
     private func pruneDeletedPaths(
         from finding: StorageFinding,
-        reclaimedBytesByURL: [URL: Int64]
+        reclaimedBytesByURL: [URL: Int64],
+        deletedPaths: Set<String>
     ) -> StorageFinding? {
         // Duplicate findings are rebuilt from their (pruned) groups so deletions of any copy —
         // including a re-elected keep copy that never appears in `filePaths` — stay consistent.
@@ -290,15 +293,12 @@ extension DashboardViewModel {
 
         // Set-based membership keeps this O(paths) — `matchesFilesystemURL`
         // is normalized-path equality, so a Set of normalized paths is exact.
-        let deletedPaths = Set(reclaimedBytesByURL.keys.map(\.normalizedFilesystemPath))
         let remainingPaths = finding.filePaths.filter { scannedURL in
             !deletedPaths.contains(scannedURL.normalizedFilesystemPath)
         }
         guard !remainingPaths.isEmpty else { return nil }
 
-        let reclaimedBytes = reclaimedBytesByURL.reduce(Int64(0)) { total, entry in
-            finding.contains(entry.key) ? total + entry.value : total
-        }
+        let (reclaimedBytes, bytesByPath) = reclaimedBytes(in: finding, reclaimedBytesByURL: reclaimedBytesByURL)
         guard reclaimedBytes > 0 || remainingPaths.count != finding.filePaths.count else { return finding }
 
         let updatedBytes = max(0, finding.bytes - reclaimedBytes)
@@ -313,10 +313,43 @@ extension DashboardViewModel {
             safety: finding.safety,
             examples: finding.examples,
             filePaths: remainingPaths,
-            pathBytes: finding.pathBytes.filter { path, _ in
-                remainingSet.contains(path.normalizedFilesystemPath)
-            }
+            pathBytes: Dictionary(
+                finding.pathBytes.compactMap { url, _ -> (URL, Int64)? in
+                    let path = url.normalizedFilesystemPath
+                    guard remainingSet.contains(path), let bytes = bytesByPath[path] else { return nil }
+                    return (url, bytes)
+                },
+                uniquingKeysWith: { first, _ in first }
+            )
         )
+    }
+
+    /// Bytes a cleanup removed from `finding`, plus the finding's per-path sizes (keyed by
+    /// normalized path) adjusted for anything removed *inside* a tracked folder.
+    private func reclaimedBytes(
+        in finding: StorageFinding,
+        reclaimedBytesByURL: [URL: Int64]
+    ) -> (Int64, [String: Int64]) {
+        let index = FindingPathIndex(finding)
+        var bytesByPath = Dictionary(
+            finding.pathBytes.map { ($0.key.normalizedFilesystemPath, $0.value) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var reclaimed: Int64 = 0
+        for (url, bytes) in reclaimedBytesByURL {
+            guard let trackedPath = index.trackedPath(covering: url) else { continue }
+            if trackedPath == url.normalizedFilesystemPath {
+                // The whole path leaves the finding, so drop everything the finding counted for
+                // it — even when the item had already vanished and the cleanup reclaimed 0.
+                reclaimed += max(bytes, bytesByPath[trackedPath] ?? 0)
+            } else {
+                // Something inside a tracked folder was removed: shrink that folder's size so a
+                // later delete of the folder does not count these bytes a second time.
+                reclaimed += bytes
+                bytesByPath[trackedPath] = max(0, (bytesByPath[trackedPath] ?? 0) - bytes)
+            }
+        }
+        return (reclaimed, bytesByPath)
     }
 
     /// Records one audit entry per affected category so cleanup history reflects what was

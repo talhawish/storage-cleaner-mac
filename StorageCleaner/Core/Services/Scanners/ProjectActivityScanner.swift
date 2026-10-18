@@ -103,7 +103,13 @@ actor ProjectActivityScanner {
         fileMgr: FileManager
     ) -> [ProjectInfo] {
         var found: [ProjectInfo] = []
-        if let rootProject = project(at: dir, minimumProjectSize: minimumProjectSize, fileManager: fileMgr) {
+        if let contents = ProjectDetector.directoryContents(at: dir, fileManager: fileMgr),
+           let rootProject = project(
+               at: dir,
+               contents: contents,
+               minimumProjectSize: minimumProjectSize,
+               fileManager: fileMgr
+           ) {
             return [rootProject]
         }
         let rootDepth = dir.pathComponents.count
@@ -124,20 +130,15 @@ actor ProjectActivityScanner {
                 guard (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else {
                     return true
                 }
-                if ProjectDiscoveryTraversalPolicy.shouldSkipHomeSearch(
-                    at: item,
-                    fileManager: fileMgr
-                ) {
+                switch visit(item, minimumProjectSize: minimumProjectSize, fileManager: fileMgr) {
+                case .descend:
+                    break
+                case .prune:
                     enumerator?.skipDescendants()
-                    return true
+                case let .project(info):
+                    found.append(info)
+                    enumerator?.skipDescendants()
                 }
-                guard let info = project(
-                    at: item,
-                    minimumProjectSize: minimumProjectSize,
-                    fileManager: fileMgr
-                ) else { return true }
-                found.append(info)
-                enumerator?.skipDescendants()
                 return true
             }
             guard hasItem else { break }
@@ -145,17 +146,52 @@ actor ProjectActivityScanner {
         return found
     }
 
+    private enum DirectoryVisit {
+        case descend
+        case prune
+        case project(ProjectInfo)
+    }
+
+    /// Path rules first (no I/O), then one directory listing shared by the
+    /// Flutter SDK check and every project marker.
+    private static func visit(
+        _ directory: URL,
+        minimumProjectSize: Int64,
+        fileManager: FileManager
+    ) -> DirectoryVisit {
+        if ProjectDiscoveryTraversalPolicy.shouldSkipHomeSearch(at: directory) {
+            return .prune
+        }
+        guard let contents = ProjectDetector.directoryContents(at: directory, fileManager: fileManager) else {
+            return .descend
+        }
+        if ProjectDiscoveryTraversalPolicy.isFlutterSDKCheckout(
+            directory,
+            contents: contents,
+            fileManager: fileManager
+        ) {
+            return .prune
+        }
+        guard let info = project(
+            at: directory,
+            contents: contents,
+            minimumProjectSize: minimumProjectSize,
+            fileManager: fileManager
+        ) else { return .descend }
+        return .project(info)
+    }
+
     private static func project(
         at directory: URL,
+        contents: ProjectDirectoryContents,
         minimumProjectSize: Int64,
         fileManager: FileManager
     ) -> ProjectInfo? {
-        guard let contents = ProjectDetector.directoryContents(at: directory, fileManager: fileManager),
-              let technology = ProjectDetector.detect(
-                at: directory,
-                contents: contents,
-                fileManager: fileManager
-              ) else { return nil }
+        guard let technology = ProjectDetector.detect(
+            at: directory,
+            contents: contents,
+            fileManager: fileManager
+        ) else { return nil }
         return build(
             at: directory,
             technology: technology,
@@ -295,17 +331,7 @@ actor ProjectActivityScanner {
         context: MetricsContext
     ) {
         if values.isDirectory == true {
-            guard let scope = ProjectDependencyScope.nearest(containing: item, in: context.dependencyScopes),
-                  ProjectDependencyRules.isDependencyDirectory(
-                    item,
-                    for: scope.technologies,
-                    projectRoot: scope.root,
-                    fileManager: context.fileManager
-                  ) else { return }
-            let size = ProjectDependencyInventory.allocatedSize(of: item, fileManager: context.fileManager)
-            metrics.totalSize += size
-            metrics.dependencySize += size
-            context.enumerator.skipDescendants()
+            accumulateDirectory(item, metrics: &metrics, context: context)
             return
         }
 
@@ -327,6 +353,30 @@ actor ProjectActivityScanner {
             fileMgr: context.fileManager
         )
     }
+
+    /// Dependency trees and `.git` stores are sized once and skipped, so their
+    /// files never pay per-file metric work. `.git` files only ever counted
+    /// toward `totalSize` (hidden paths are excluded from activity and icons),
+    /// so the totals are unchanged.
+    private static func accumulateDirectory(_ item: URL, metrics: inout Metrics, context: MetricsContext) {
+        if let scope = ProjectDependencyScope.nearest(containing: item, in: context.dependencyScopes),
+           ProjectDependencyRules.isDependencyDirectory(
+               item,
+               for: scope.technologies,
+               projectRoot: scope.root,
+               fileManager: context.fileManager
+           ) {
+            let size = ProjectDependencyInventory.allocatedSize(of: item, fileManager: context.fileManager)
+            metrics.totalSize += size
+            metrics.dependencySize += size
+            context.enumerator.skipDescendants()
+        } else if item.lastPathComponent == versionControlDirectoryName {
+            metrics.totalSize += FileSystemItemSizer.allocatedSize(of: item, fileManager: context.fileManager)
+            context.enumerator.skipDescendants()
+        }
+    }
+
+    private static let versionControlDirectoryName = ".git"
 
     private static func considerIconCandidate(
         _ item: URL,

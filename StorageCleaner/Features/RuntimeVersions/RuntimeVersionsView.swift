@@ -278,7 +278,9 @@ private extension RuntimeVersionsView {
         guard !Task.isCancelled else { return }
         groups = discovered
         isLoading = false
-        selectedURLs = suggestedSelection(in: discovered)
+        // Nothing is pre-selected: the "older" version may be the one a shell or project pins
+        // (nvm default, pyenv global, `.python-version`), so the user picks explicitly.
+        selectedURLs = []
 
         let measured = await Task.detached(priority: .utility) {
             RuntimeVersionCatalog.measured(discovered)
@@ -298,11 +300,5 @@ private extension RuntimeVersionsView {
         loadTask?.cancel()
         loadTask = nil
         isLoading = false
-    }
-
-    func suggestedSelection(in groups: [RuntimeVersionGroup]) -> Set<URL> {
-        Set(groups.flatMap { group in
-            group.source.requiresManualRemoval ? [] : group.olderItems.map(\.url)
-        })
     }
 }

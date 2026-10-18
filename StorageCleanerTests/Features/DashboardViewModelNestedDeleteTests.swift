@@ -44,6 +44,74 @@ final class DashboardViewModelNestedDeleteTests: XCTestCase {
         XCTAssertEqual(finding?.bytes, 60)
         XCTAssertEqual(finding?.itemCount, 1)
     }
+
+    func testDeletingAlreadyMissingPathStillRemovesItsScannedBytes() async {
+        let gone = URL(filePath: "/tmp/DerivedData-gone")
+        let kept = URL(filePath: "/tmp/DerivedData-kept")
+        let viewModel = await makeLoadedViewModel(
+            finding: StorageFinding(
+                kind: .xcodeArtifacts,
+                domain: .appleDevelopment,
+                bytes: 100,
+                itemCount: 2,
+                safety: .safe,
+                examples: [],
+                filePaths: [gone, kept],
+                pathBytes: [gone: 70, kept: 30]
+            ),
+            // The item vanished before cleanup, so the service reclaims 0 bytes for it.
+            reclaimedBytesByURL: [gone: 0]
+        )
+
+        _ = await viewModel.deleteFiles([gone])
+
+        let finding = viewModel.snapshot?.findings.first
+        XCTAssertEqual(finding?.filePaths, [kept])
+        XCTAssertEqual(finding?.bytes, 30)
+    }
+
+    func testDeletingInsideTrackedFolderShrinksThatFoldersRecordedSize() async {
+        let parent = URL(filePath: "/tmp/DerivedData")
+        let other = URL(filePath: "/tmp/Other")
+        let child = parent.appending(path: "ProjectBuild", directoryHint: .isDirectory)
+        let viewModel = await makeLoadedViewModel(
+            finding: StorageFinding(
+                kind: .xcodeArtifacts,
+                domain: .appleDevelopment,
+                bytes: 120,
+                itemCount: 2,
+                safety: .safe,
+                examples: [],
+                filePaths: [parent, other],
+                pathBytes: [parent: 100, other: 20]
+            ),
+            reclaimedBytesByURL: [child: 40]
+        )
+
+        _ = await viewModel.deleteFiles([child])
+
+        XCTAssertEqual(viewModel.snapshot?.findings.first?.pathBytes[parent], 60)
+        XCTAssertEqual(viewModel.snapshot?.findings.first?.bytes, 80)
+    }
+
+    private func makeLoadedViewModel(
+        finding: StorageFinding,
+        reclaimedBytesByURL: [URL: Int64]
+    ) async -> DashboardViewModel {
+        let viewModel = DashboardViewModel(
+            scanner: NestedDeleteFixedSnapshotScanner(
+                snapshot: ScanSnapshot(findings: [finding], scannedItemCount: 1, duration: .seconds(1))
+            ),
+            permissionHandler: NestedDeletePermissionHandler(),
+            cleanupService: NestedDeleteCleanupService(reclaimedBytesByURL: reclaimedBytesByURL),
+            historyStore: NestedDeleteSpyHistoryStore()
+        )
+        viewModel.startScan()
+        for _ in 0..<20 where viewModel.phase != .results {
+            await Task.yield()
+        }
+        return viewModel
+    }
 }
 
 private struct NestedDeleteFixedSnapshotScanner: StorageScanning {

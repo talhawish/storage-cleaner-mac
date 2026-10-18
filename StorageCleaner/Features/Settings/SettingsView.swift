@@ -11,6 +11,8 @@ struct SettingsView: View {
     private var showReviewItems = true
     @AppStorage(LargeFileThreshold.storageKey)
     private var largeFileThresholdMB = LargeFileThreshold.defaultMegabytes
+    @AppStorage(CleanupPreferences.deletesRegenerableItemsKey)
+    private var deletesRegenerableItemsPermanently = CleanupPreferences.deletesRegenerableItemsDefault
     @AppStorage("inactivityThreshold")
     private var inactivityThreshold: InactivityThreshold = .oneMonth
 
@@ -35,7 +37,9 @@ struct SettingsView: View {
             }
 
             Section("Safety") {
-                LabeledContent("Deletion policy", value: "Move to Trash")
+                Toggle("Delete caches and build output immediately", isOn: $deletesRegenerableItemsPermanently)
+                    .help("Regenerable files skip the Trash so their space is freed right away. "
+                        + "Everything else always goes to the Trash.")
                 LabeledContent("Confirmation", value: "Always required")
             }
 

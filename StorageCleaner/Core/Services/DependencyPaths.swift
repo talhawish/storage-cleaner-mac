@@ -149,6 +149,14 @@ enum DependencyPaths {
         static let archives = home("Library/Developer/Xcode/Archives")
         static let coreSimulator = home("Library/Developer/CoreSimulator")
         static let swiftPM = home("Library/Caches/org.swift.swiftpm")
+        /// Rebuilt by Xcode on demand: SwiftUI preview simulators, Playground devices, the
+        /// documentation cache, and CoreSimulator's dyld/shared caches.
+        static let regenerableCaches: [URL] = [
+            home("Library/Developer/Xcode/UserData/Previews"),
+            home("Library/Developer/XCPGDevices"),
+            home("Library/Developer/Xcode/DocumentationCache"),
+            home("Library/Developer/CoreSimulator/Caches")
+        ]
         /// Debug-symbol packs used to symbolicate stack traces when attaching a real device. These
         /// are re-downloaded automatically by Xcode on demand, so the per-version folders are safe
         /// to remove when you no longer need to symbolicate against them.
@@ -258,6 +266,8 @@ enum DependencyPaths {
                 + DependencyPaths.Android.cacheDirs
                 + DependencyPaths.ArtificialIntelligence.cacheDirs
                 + DependencyPaths.Browser.cacheDirs
+                + DependencyPaths.Apple.regenerableCaches
+                + DeveloperToolCaches.paths
                 + RuntimeVersionCatalog.homeStorageRoots(home: home)
         }
 

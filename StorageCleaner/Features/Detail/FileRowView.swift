@@ -14,6 +14,8 @@ struct FileRowView: View {
     let precomputedBytes: Int64?
     let canOpen: Bool
     let canRevealInFinder: Bool
+    /// When `false`, the parent owns metadata loading and the row only displays what it is given.
+    let loadsMissingMetadata: Bool
     let onToggle: () -> Void
     let onPreview: (() -> Void)?
     let onOpen: (() -> Void)?
@@ -31,6 +33,7 @@ struct FileRowView: View {
         precomputedBytes: Int64? = nil,
         canOpen: Bool = false,
         canRevealInFinder: Bool = true,
+        loadsMissingMetadata: Bool = true,
         onToggle: @escaping () -> Void,
         onPreview: (() -> Void)? = nil,
         onOpen: (() -> Void)? = nil
@@ -43,6 +46,7 @@ struct FileRowView: View {
         self.precomputedBytes = precomputedBytes
         self.canOpen = canOpen
         self.canRevealInFinder = canRevealInFinder
+        self.loadsMissingMetadata = loadsMissingMetadata
         self.onToggle = onToggle
         self.onPreview = onPreview
         self.onOpen = onOpen
@@ -159,9 +163,10 @@ struct FileRowView: View {
         )
     }
 
+    /// The size to show: loaded metadata when available, otherwise the scan-time size, so a
+    /// row never waits on a re-measurement the scan already did.
     private var loadedBytes: Int64? {
-        guard metadata != nil || loadedMetadata != nil else { return nil }
-        return currentMetadata.bytes
+        (metadata ?? loadedMetadata)?.bytes ?? precomputedBytes
     }
 
     private var displayName: String {
@@ -228,13 +233,19 @@ struct FileRowView: View {
     }
 
     private func loadMetadataIfNeeded() async {
-        guard metadata == nil else { return }
+        guard loadsMissingMetadata, metadata == nil else { return }
         let url = url
         let precomputed = precomputedBytes
         let categoryKind = findingKind
-        let loaded = await Task.detached(priority: .utility) {
+        let task = Task.detached(priority: .utility) {
             DetailFileMetadata.load(for: url, precomputedBytes: precomputed, findingKind: categoryKind)
-        }.value
+        }
+        // Scrolling a row away cancels its load, so off-screen rows stop measuring folders.
+        let loaded = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
         guard !Task.isCancelled else { return }
         loadedMetadata = loaded
     }

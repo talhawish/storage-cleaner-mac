@@ -141,7 +141,7 @@ final class DashboardViewModelCleanupFailureTests: XCTestCase {
             trashItem: { _ in throw CocoaError(.fileWriteNoPermission) },
             homebrewLinkDirectories: { [] },
             symlinks: { _ in [] },
-            isDangling: { _ in false },
+            danglingDestination: { _ in nil },
             removeSymlink: { _ in },
             isExecutable: { _ in false },
             itemExists: { _ in false },

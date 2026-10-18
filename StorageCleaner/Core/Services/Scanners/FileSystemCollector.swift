@@ -112,7 +112,7 @@ struct FileSystemCollector: Sendable {
 
         guard let enumerator = fileManager.enumerator(
             at: root,
-            includingPropertiesForKeys: Array(Self.sizeKeys),
+            includingPropertiesForKeys: Array(UserFileWalk.resourceKeys),
             options: [.skipsHiddenFiles, .skipsPackageDescendants]
         ) else {
             return
@@ -123,15 +123,10 @@ struct FileSystemCollector: Sendable {
             guard policy.prioritizeLargest || candidates.count < policy.limit else { return }
             let hasItem = autoreleasepool {
                 guard let url = enumerator.nextObject() as? URL else { return false }
-                let values = try? url.resourceValues(forKeys: Self.sizeKeys)
-                guard values?.isRegularFile == true else { return true }
+                // Shared with `DirectorySnapshotCache` so direct and
+                // snapshot-backed traversals stay behaviorally identical.
+                guard let record = UserFileWalk.record(for: url, in: enumerator) else { return true }
                 inspectedItemCount += 1
-
-                let record = FileRecord(
-                    url: url,
-                    bytes: allocatedSize(from: values),
-                    modificationDate: values?.contentModificationDate
-                )
                 guard matcher(record) else { return true }
 
                 let candidate = FileCandidate(url: record.url, bytes: record.bytes)

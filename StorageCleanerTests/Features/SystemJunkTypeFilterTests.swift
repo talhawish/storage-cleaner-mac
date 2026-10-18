@@ -76,9 +76,9 @@ final class SystemJunkTypeFilterTests: XCTestCase {
         let feedback = CleanupFeedback.failed(result: result)
 
         XCTAssertEqual(feedback.title, "1 item needs permission")
-        XCTAssertEqual(feedback.confirmTitle, "Retry Move")
+        XCTAssertEqual(feedback.confirmTitle, "Retry Cleanup")
         XCTAssertEqual(feedback.cancelTitle, "Done")
-        XCTAssertTrue(feedback.message.contains("1 item was moved to Trash."))
+        XCTAssertTrue(feedback.message.contains("1 item was cleaned."))
         XCTAssertTrue(feedback.message.contains("1 item still needs permission."))
         XCTAssertTrue(feedback.message.contains("Check Storage Cleaner's access to this location"))
     }

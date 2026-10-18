@@ -23,7 +23,7 @@ struct CleanupFailureSheet: View {
                 isProminent: true,
                 isDefault: true,
                 help: prompt.route == .trash
-                    ? "Try moving the failed items to the Trash again"
+                    ? "Try cleaning up the failed items again"
                     : "Try removing the failed items again",
                 action: onRetry
             ),

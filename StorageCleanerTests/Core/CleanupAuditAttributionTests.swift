@@ -105,6 +105,10 @@ final class CleanupAuditAttributionTests: XCTestCase {
             "browser-cache",
             "cargo-cache",
             "composer-cache",
+            "dev-tool-caches",
+            "gradle-cache",
+            "node-modules",
+            "nuget-cache",
             "flutter-cache",
             "go-cache",
             "homebrew-cache",
@@ -113,8 +117,7 @@ final class CleanupAuditAttributionTests: XCTestCase {
             "ruby-cache",
             "swiftpm-checkouts",
             "tmp-files",
-            "xcode-derived",
-            "xcode-archives"
+            "xcode-derived"
         ]
 
         for id in safeIDs {
@@ -127,23 +130,33 @@ final class CleanupAuditAttributionTests: XCTestCase {
     func testRiskyCleanupOptionsRemainReviewOnly() {
         let reviewIDs: Set<String> = [
             "ai-model-cache",
-            "android-emulators",
-            "docker-cache",
-            "gradle-cache",
-            "ios-simulators",
-            "large-videos",
-            "node-modules",
-            "nuget-cache",
-            "screen-recordings",
-            "screenshots",
+            "maven-repository",
             "system-logs",
-            "trash"
+            "trash",
+            "xcode-archives"
         ]
 
         for id in reviewIDs {
             let option = CleanupOptionsRegistry.option(byID: id)
             XCTAssertEqual(option?.safety, .review, "\(id) should require review")
             XCTAssertEqual(option?.isSafeByDefault, false, "\(id) should not be enabled by default")
+        }
+    }
+
+    /// Whole user folders, Docker's VM data, and entire simulator trees are never one-tap
+    /// cleanups; they have dedicated, item-by-item screens.
+    func testQuickCleanNeverOffersWholeUserOrRuntimeFolders() {
+        let removedIDs = [
+            "large-videos", "screenshots", "screen-recordings", "docker-cache", "ios-simulators", "android-emulators"
+        ]
+        for id in removedIDs {
+            XCTAssertNil(CleanupOptionsRegistry.option(byID: id), "\(id) must not be a Quick Clean option")
+        }
+        let roots = CleanupOptionsRegistry.allOptions.flatMap(\.paths).map {
+            URL(fileURLWithPath: UserHomeDirectory.expandingTilde(in: $0))
+        }
+        for root in roots where !CleanupMethodResolver.isInTrash(root) {
+            XCTAssertFalse(CleanupRootGuard.refuses(root), "\(root.path) is an essential folder")
         }
     }
 }

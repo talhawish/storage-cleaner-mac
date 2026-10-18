@@ -78,8 +78,8 @@ struct HibernateSheet: View {
     private var summaryHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("These projects have been inactive for over \(threshold.durationPhrase). Hibernating "
-                + "moves each project's regenerable dependencies to the Trash and keeps your source "
-                + "intact — rebuild them anytime with a single install.")
+                + "removes each project's regenerable dependencies and keeps your source intact. "
+                + HibernationCopy.rebuildNote)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
@@ -125,8 +125,9 @@ struct HibernateSheet: View {
             Text(summary.failed.isEmpty ? "Hibernation Complete" : "Hibernation Finished With Issues")
                 .font(.title.bold())
 
-            Text("Moved \(StorageFormatting.bytes(summary.reclaimedBytes)) of dependencies from "
-                + "\(ProjectCountFormatting.projects(summary.succeeded.count)) to Trash. Your source is untouched.")
+            Text("Removed \(StorageFormatting.bytes(summary.reclaimedBytes)) of dependencies from "
+                + "\(ProjectCountFormatting.projects(summary.outcomes.filter { $0.removedDirectoryCount > 0 }.count)). "
+                + "Your source is untouched.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -150,8 +151,7 @@ struct HibernateSheet: View {
                 )
             }
 
-            Text("Removed dependencies are in the Trash until you empty it, "
-                + "and rebuild with a single install command.")
+            Text(HibernationCopy.rebuildNote)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

@@ -92,7 +92,7 @@ struct QuickCleanView: View {
         case .review:
             return "Review the items you'd like to clean"
         case .cleaning:
-            return "Moving selected items to Trash…"
+            return "Cleaning selected items…"
         case .success:
             if let result = viewModel.lastResult,
                result.deletedCount == 0,

@@ -13,7 +13,7 @@ struct XcodeStorageScanner: StorageCategoryScanning {
                 DependencyPaths.Apple.derivedData,
                 DependencyPaths.Apple.archives,
                 DependencyPaths.Apple.swiftPM
-            ],
+            ] + DependencyPaths.Apple.regenerableCaches,
             safety: .review,
             collector: collector
         )
@@ -191,6 +191,28 @@ struct BrowserCacheScanner: StorageCategoryScanning {
             kind: .browserCaches,
             domain: .browserData,
             paths: DependencyPaths.Browser.cacheDirs,
+            safety: .safe,
+            collector: collector
+        )
+    }
+
+    func scan() async -> CategoryScanResult {
+        await scanner.scan()
+    }
+}
+
+/// Caches of test runners, build tools, IDEs, and editors (`DeveloperToolCaches`). All are
+/// regenerable, so the finding is safe and its items are deleted immediately on cleanup.
+struct DeveloperToolCacheScanner: StorageCategoryScanning {
+    let kind: StorageFindingKind = .developerToolCaches
+    let title = StorageFindingKind.developerToolCaches.title
+    private let scanner: PathListScanner
+
+    init(collector: FileSystemCollector) {
+        scanner = PathListScanner(
+            kind: .developerToolCaches,
+            domain: .otherCaches,
+            paths: DeveloperToolCaches.paths,
             safety: .safe,
             collector: collector
         )

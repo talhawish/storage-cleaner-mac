@@ -73,7 +73,7 @@ enum ProjectTechnology: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .flutter: [".dart_tool", "build", ".pub-cache", "Pods", ".gradle", ".cxx"]
         case .reactNative: ["node_modules", "Pods", "build", ".gradle", ".cxx", ".expo", ".metro-cache"]
         case .android: ["build", ".gradle", ".cxx"]
-        case .swift: [".build", "DerivedData", "Pods", ".swiftpm", "Carthage"]
+        case .swift: [".build", "DerivedData", "Pods", "Carthage"]
         case .dotNet: ["bin", "obj", "packages"]
         case .rust: ["target"]
         case .golang: ["vendor"]
@@ -241,10 +241,14 @@ enum ProjectMarker: Hashable, Sendable {
             }
             return fileExtensions?.contains(ext) == true
         case let .relativePath(path):
+            // Stat only when the path's first component is in the listing —
+            // most directories walked are not projects and have no `app/`/`src/`.
+            guard contents.containsFirstComponent(of: path) else { return false }
             return fileManager.fileExists(atPath: directory.appendingPathComponent(path).path)
         case .composerProject:
-            return ProjectDependencyRules.isComposerProject(at: directory, fileManager: fileManager)
+            return ProjectDependencyRules.isComposerProject(at: directory, contents: contents, fileManager: fileManager)
         case let .packageJSONWithDependency(dep):
+            guard contents.fileNames.contains(ProjectDependencyRules.packageJSONFileName) else { return false }
             return ProjectDependencyRules.packageJSONContains(dep, at: directory, fileManager: fileManager)
         }
     }
@@ -258,6 +262,13 @@ struct ProjectDirectoryContents: Sendable {
 
     init(fileNames: [String]) {
         self.fileNames = Set(fileNames)
+    }
+
+    /// `true` when the first component of a relative marker path (e.g. `app`
+    /// in `app/build.gradle`) is listed, so nested markers can only exist then.
+    func containsFirstComponent(of relativePath: String) -> Bool {
+        let firstComponent = relativePath.split(separator: "/", maxSplits: 1).first.map(String.init) ?? relativePath
+        return fileNames.contains(firstComponent)
     }
 
     func fileExtensions() -> Set<String> {

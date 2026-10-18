@@ -16,6 +16,7 @@ import Foundation
 /// * Plugin managers — asdf (`~/.asdf/installs/<plugin>/*`) and SDKMAN (`~/.sdkman/candidates/*`).
 /// * Bun & Deno — per-version toolchains under `~/.bun/install/install` and the versioned
 ///   binaries in `~/.deno/bin`.
+/// * Android SDK — side-by-side NDK and build-tools versions under `~/Library/Android/sdk`.
 /// * Laravel Herd — per-PHP-version install roots under `~/Library/Application Support/Herd/`.
 /// * System JDKs — `/Library/Java/JavaVirtualMachines/*.jdk` (detected; removal is manual since
 ///   they are root-owned — see `VersionSource.requiresManualRemoval`).
@@ -215,7 +216,15 @@ extension RuntimeVersionCatalog {
             ManagerDescriptor(runtime: .haskell, source: .ghcup, base: at(".ghcup/ghc")),
             // Flutter — FVM keeps versions in `~/fvm/versions` (or `~/development/fvm/versions`).
             ManagerDescriptor(runtime: .flutter, source: .fvm, base: at("fvm/versions")),
-            ManagerDescriptor(runtime: .flutter, source: .fvm, base: at("development/fvm/versions"))
+            ManagerDescriptor(runtime: .flutter, source: .fvm, base: at("development/fvm/versions")),
+            // Android SDK — side-by-side NDK and build-tools versions accumulate with every AGP
+            // upgrade; `sdkmanager` (or Gradle) re-downloads any version a project pins.
+            ManagerDescriptor(runtime: .androidNDK, source: .androidSDK, base: at("Library/Android/sdk/ndk")),
+            ManagerDescriptor(
+                runtime: .androidBuildTools,
+                source: .androidSDK,
+                base: at("Library/Android/sdk/build-tools")
+            )
             // Extension point: add new version managers here once their on-disk layout is confirmed
             // to be user-owned.
         ]

@@ -40,6 +40,7 @@ struct InstalledAppCatalog: Sendable {
         bundleIDs.formUnion(SystemJunkPaths.alwaysInstalledBundleIDs)
 
         var directoryNames = SystemJunkPaths.reservedSupportDirectoryNames
+            .union(SystemJunkPaths.knownToolDirectoryNames)
         directoryNames.formUnion(
             SystemJunkPaths.appleBundleIDs.map { Self.directoryName(for: $0) }
         )

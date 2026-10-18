@@ -175,7 +175,7 @@ private struct FreeSpaceImpactPill: View {
             return "+\(StorageFormatting.bytes(delta)) available now"
         }
         if delta == 0 {
-            return "Free space unchanged until Trash is emptied"
+            return "Free space unchanged — empty the Trash to reclaim trashed items"
         }
         return "Free space changed during cleanup"
     }

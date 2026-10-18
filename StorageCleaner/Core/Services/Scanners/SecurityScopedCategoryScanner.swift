@@ -3,6 +3,7 @@ import Foundation
 struct SecurityScopedCategoryScanner: StorageCategoryScanning {
     let kind: StorageFindingKind
     let title: String
+    let launchPriority: ScanLaunchPriority
 
     private let scanner: any StorageCategoryScanning
     private let permissionHandler: any StoragePermissionHandling
@@ -10,6 +11,7 @@ struct SecurityScopedCategoryScanner: StorageCategoryScanning {
     init(scanner: any StorageCategoryScanning, permissionHandler: any StoragePermissionHandling) {
         self.kind = scanner.kind
         self.title = scanner.title
+        self.launchPriority = scanner.launchPriority
         self.scanner = scanner
         self.permissionHandler = permissionHandler
     }

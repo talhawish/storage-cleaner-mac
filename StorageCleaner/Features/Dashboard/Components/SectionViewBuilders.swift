@@ -438,9 +438,11 @@ extension AppShellView {
         )
     }
 
+    /// Re-resolves the finding from the live snapshot: the pushed value is captured at navigation
+    /// time and would keep showing copies that were deleted since.
     private func duplicateDestination(for finding: StorageFinding) -> some View {
         DuplicatesView(
-            findings: [finding],
+            findings: viewModel.snapshot?.findings.filter { $0.kind == finding.kind } ?? [],
             onScan: { viewModel.startScan(for: DuplicateMediaFilter.all.kinds) },
             onDelete: { urls in await viewModel.deleteFiles(urls) },
             permissionHandler: viewModel.permissionHandler,

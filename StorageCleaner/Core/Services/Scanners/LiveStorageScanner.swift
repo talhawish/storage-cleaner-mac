@@ -107,9 +107,10 @@ struct LiveStorageScanner: StorageScanning {
         var completedCount = 0
 
         await withTaskGroup(of: (Int, CategoryScanResult).self) { group in
-            var pending = activeScanners.enumerated().makeIterator()
+            var pending = Self.launchOrder(of: activeScanners).makeIterator()
             func addNextScanner() {
-                guard let (index, scanner) = pending.next() else { return }
+                guard let index = pending.next() else { return }
+                let scanner = activeScanners[index]
                 progress[index] = progressItem(
                     for: scanner,
                     state: .scanning,
@@ -147,6 +148,14 @@ struct LiveStorageScanner: StorageScanning {
                 yieldProgress(completedCount, count, totalInspected, progress, continuation)
             }
         }
+    }
+
+    /// Scanner indices in launch order: long-running scanners first (so the
+    /// slowest walk overlaps everything else), otherwise list order.
+    static func launchOrder(of scanners: [any StorageCategoryScanning]) -> [Int] {
+        let longRunning = scanners.indices.filter { scanners[$0].launchPriority == .longRunning }
+        let standard = scanners.indices.filter { scanners[$0].launchPriority == .standard }
+        return longRunning + standard
     }
 
     private func yieldEmptyCompleted(to continuation: AsyncStream<ScanEvent>.Continuation) {
@@ -300,6 +309,7 @@ extension LiveStorageScanner {
             LocalAIModelScanner(discoveryCache: homeStorageDiscoveryCache),
             LargeFolderScanner(discoveryCache: homeStorageDiscoveryCache),
             BrowserCacheScanner(collector: collector),
+            DeveloperToolCacheScanner(collector: collector),
             LargeFileScanner(collector: shared),
             LargeVideoScanner(collector: shared),
             ScreenRecordingScanner(collector: shared),
