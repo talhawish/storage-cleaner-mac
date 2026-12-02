@@ -84,7 +84,7 @@ enum ProjectTechnology: String, CaseIterable, Identifiable, Hashable, Sendable {
         ]
         case .ruby: ["bundle", ".bundle"]
         case .nodeJS: [
-            "node_modules", ".next", ".nuxt", ".output", ".turbo", ".quasar", "dist", "build", ".cache"
+            "node_modules", ".next", ".nuxt", ".output", ".turbo", ".quasar", ".vite", "dist", "build", ".cache"
         ]
         case .kotlin: ["build", ".gradle"]
         case .java: ["build", ".gradle", "target"]

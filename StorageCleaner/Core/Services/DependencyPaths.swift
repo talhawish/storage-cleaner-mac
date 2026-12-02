@@ -41,7 +41,8 @@ enum DependencyPaths {
     enum Rust {
         static let cacheDirs: [URL] = [
             home(".cargo/registry"),
-            home(".cargo/git/db")
+            home(".cargo/git/db"),
+            home(".cargo/git/checkouts")
         ]
     }
 

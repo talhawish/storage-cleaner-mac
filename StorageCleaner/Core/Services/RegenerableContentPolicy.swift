@@ -92,6 +92,7 @@ enum RegenerableContentPolicy {
         ".turbo": ProjectArtifact(manifests: ["package.json"]),
         ".svelte-kit": ProjectArtifact(manifests: ["package.json"]),
         ".parcel-cache": ProjectArtifact(manifests: ["package.json"]),
+        ".vite": ProjectArtifact(manifests: ["package.json"]),
         "Pods": ProjectArtifact(manifests: ["Podfile"]),
         ".build": ProjectArtifact(manifests: ["Package.swift"]),
         "target": ProjectArtifact(manifests: ["Cargo.toml", "pom.xml"]),

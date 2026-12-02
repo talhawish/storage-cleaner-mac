@@ -297,7 +297,7 @@ the split before anything happens ("Delete immediately" vs. "Move to Trash", wit
 - **Delete immediately** — content its tool rebuilds on demand, recognized by
   `RegenerableContentPolicy`: DerivedData, `~/Library/Caches/*`, CoreSimulator caches, Device Support
   packs, npm/pnpm/yarn/Bun/pip/uv/Cargo/Go/Composer/NuGet/Gradle/pub download caches, and project build
-  folders *only when the generating manifest sits beside them* (`node_modules` + `package.json`, `target`
+  folders *only when the generating manifest sits beside them* (`node_modules`/`.vite` + `package.json`, `target`
   + `Cargo.toml`, `Pods` + `Podfile`, `build` + Gradle/Flutter manifests, `bin`/`obj` + `*.csproj`, …).
   Items already in the Trash are always removed permanently. Read-only caches (Go's module cache) are
   handled by `PermanentItemRemover`.
@@ -346,7 +346,8 @@ The live scanner currently inspects these storage candidate types:
   Android, Node.js, PHP, Python, Ruby, Rust, Go, Java/Kotlin, and .NET. Each technology row opens a
   detail view with project, activity, dependency, hibernation, and layered framework information.
   Detection includes React/Next.js, Vue/Nuxt/Quasar, Angular, Svelte/SvelteKit, Express, NestJS,
-  Laravel, Symfony, WordPress, Django, Flask, FastAPI, Rails, Sinatra, Spring Boot, Ktor, ASP.NET Core,
+  Laravel (PHP, Laravel for Rust, and Laravel Go), Symfony, WordPress, Django, Flask, FastAPI, Rails,
+  Sinatra, Spring Boot, Ktor, ASP.NET Core,
   Blazor, Vapor, and common Rust and Go web frameworks. Layered frameworks are shown together without
   double-counting project storage. Discovery searches accessible Home folders at any depth, including
   hidden project directories and small projects, while pruning known dependency, cache, and VCS trees.
@@ -356,7 +357,8 @@ The live scanner currently inspects these storage candidate types:
   project boundary, preventing generic names such as `vendor`, `build`, or `dist` from affecting a sibling;
   a single polyglot component can safely contribute multiple manifest technologies at the same boundary.
   For example, a Laravel project with both `composer.json` and `package.json` can reclaim Composer's
-  `vendor` and Node's `node_modules` together while keeping source files. Project hibernation and
+  `vendor` and Node's `node_modules` together while keeping source files; a Laravel for Rust or Laravel Go
+  project likewise reclaims Cargo's `target` (Rust), `node_modules`, and Vite's `.vite` cache. Project hibernation and
   compression reacquire Home Folder access for the full operation in sandboxed builds; if access
   has been revoked, the confirmation shows the access error before moving any files.
 - Xcode artifacts: DerivedData, archives, simulators, and SwiftPM checkouts
@@ -410,7 +412,7 @@ The live scanner currently inspects these storage candidate types:
   documentation cache are part of Xcode artifacts. All are deleted immediately on cleanup.
 - Android SDK versions: side-by-side NDK and build-tools versions appear under Runtime Versions.
 - Package artifacts: Gradle, Maven, Composer caches and project `vendor` folders, pip, Poetry,
-  conda, Cargo, Go, NuGet, and Flutter caches
+  conda, Cargo (registry plus git `db` and `checkouts`), Go modules, NuGet, and Flutter caches
 - Duplicate runtime versions: multiple installed versions of the same language runtime (Node via
   nvm/Volta/fnm/Bun, Python via pyenv, Ruby via rbenv/RVM, Rust via rustup, Go via goenv/GVM, PHP via
   phpenv/Laravel Herd, .NET, Java via Jabba/jEnv/SDKMAN/asdf, Haskell via GHCup/Stack, Flutter via

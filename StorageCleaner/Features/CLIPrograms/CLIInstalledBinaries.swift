@@ -136,6 +136,7 @@ enum InstalledBinaryCatalog {
         let candidates = [
             ".opencode/bin",
             ".foundry/bin",
+            ".laravel/bin",
             ".rye/shims"
         ]
         return candidates

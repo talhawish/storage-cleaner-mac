@@ -59,8 +59,8 @@ enum ProjectFramework: String, CaseIterable, Identifiable, Hashable, Sendable {
     }
 
     private static let primaryPriority: [ProjectFramework] = [
-        .nextJS, .nuxt, .quasar, .angular, .svelteKit, .nestJS, .react, .vue, .svelte, .express,
-        .laravel, .symfony, .wordpress, .django, .fastAPI, .flask, .rubyOnRails, .sinatra,
+        .nextJS, .nuxt, .quasar, .angular, .svelteKit, .nestJS, .laravel, .react, .vue, .svelte, .express,
+        .symfony, .wordpress, .django, .fastAPI, .flask, .rubyOnRails, .sinatra,
         .springBoot, .ktor, .blazor, .aspNetCore, .vapor, .axum, .actixWeb, .rocket, .gin, .echo, .fiber
     ]
 
@@ -157,12 +157,18 @@ enum ProjectFramework: String, CaseIterable, Identifiable, Hashable, Sendable {
         return manifest.localizedCaseInsensitiveContains("vapor") ? [.vapor] : []
     }
 
+    /// Laravel for Rust's framework crate and Laravel Go's module path. Both scaffold a Vite
+    /// frontend beside the manifest, so the same project also reports Node.js.
+    private static let laravelRustCrate = "laravel-rust"
+    private static let laravelGoModule = "go.laravel.com"
+
     private static func detectRustFrameworks(at directory: URL, fileManager: FileManager) -> Set<ProjectFramework> {
         let manifest = text(in: ["Cargo.toml"], under: directory, fileManager: fileManager)
         var matches: Set<ProjectFramework> = []
         if manifest.contains("axum") { matches.insert(.axum) }
         if manifest.contains("actix-web") { matches.insert(.actixWeb) }
         if manifest.contains("rocket") { matches.insert(.rocket) }
+        if manifest.contains(laravelRustCrate) { matches.insert(.laravel) }
         return matches
     }
 
@@ -172,6 +178,7 @@ enum ProjectFramework: String, CaseIterable, Identifiable, Hashable, Sendable {
         if manifest.contains("github.com/gin-gonic/gin") { matches.insert(.gin) }
         if manifest.contains("github.com/labstack/echo") { matches.insert(.echo) }
         if manifest.contains("github.com/gofiber/fiber") { matches.insert(.fiber) }
+        if manifest.contains(laravelGoModule) { matches.insert(.laravel) }
         return matches
     }
 

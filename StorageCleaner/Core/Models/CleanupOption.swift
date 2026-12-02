@@ -134,7 +134,7 @@ enum CleanupOptionsRegistry {
             iconColor: "orange",
             domain: .otherCaches,
             safety: .safe,
-            paths: ["~/.cargo/registry", "~/.cargo/git/db"],
+            paths: ["~/.cargo/registry", "~/.cargo/git/db", "~/.cargo/git/checkouts"],
             isSafeByDefault: true,
             category: .developerTools,
             storageKind: .rustDependencies
