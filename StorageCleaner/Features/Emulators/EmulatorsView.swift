@@ -125,6 +125,7 @@ struct EmulatorsView: View {
                             platform: section.platform,
                             images: section.images,
                             selectedIDs: viewModel.selectedIDs,
+                            isMeasuringSizes: viewModel.isMeasuringSizes,
                             onToggle: viewModel.toggle,
                             onToggleAll: { viewModel.toggleAll(in: section.images) }
                         )

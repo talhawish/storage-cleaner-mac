@@ -5,6 +5,7 @@ import SwiftUI
 struct RuntimeVersionGroupCard: View {
     let group: RuntimeVersionGroup
     let selectedURLs: Set<URL>
+    let isMeasuringSizes: Bool
     let onToggle: (URL) -> Void
     let onToggleAllOlder: () -> Void
 
@@ -32,6 +33,7 @@ struct RuntimeVersionGroupCard: View {
                         runtime: group.runtime,
                         requiresManualRemoval: group.source.requiresManualRemoval,
                         isSelected: selectedURLs.contains(item.url),
+                        isMeasuringSize: isMeasuringSizes,
                         onToggle: { onToggle(item.url) }
                     )
                 }

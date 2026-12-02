@@ -327,6 +327,37 @@ final class ProjectActivityScannerTests: XCTestCase {
         XCTAssertEqual(project.activityStatus, .abandoned, "activity follows source files, not dependencies")
     }
 
+    /// Regression: a Flutter repo clone with `packages/` pruned locally lacked the framework
+    /// marker, so its integration-test apps (Swift, Android, Flutter) surfaced as dozens of
+    /// separate projects. The SDK-only `bin/internal/engine.version` stamp identifies it.
+    func testScanSkipsFlutterSDKCheckoutWithoutPackagesFolder() async throws {
+        let sdkRoot = temporaryDirectory.appending(path: "flutter", directoryHint: .isDirectory)
+        let hostApp = sdkRoot.appending(path: "dev/integration_tests/ios_host_app", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(
+            at: sdkRoot.appending(path: "bin/internal", directoryHint: .isDirectory),
+            withIntermediateDirectories: true
+        )
+        try FileManager.default.createDirectory(at: hostApp, withIntermediateDirectories: true)
+        try "#!/bin/sh".write(to: sdkRoot.appending(path: "bin/flutter"), atomically: true, encoding: .utf8)
+        try "dartdoc:".write(to: sdkRoot.appending(path: "dartdoc_options.yaml"), atomically: true, encoding: .utf8)
+        try "abc123".write(
+            to: sdkRoot.appending(path: "bin/internal/engine.version"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try "// swift-tools-version:5.9".write(
+            to: hostApp.appending(path: "Package.swift"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try Data(repeating: 7, count: 1_200_000).write(to: hostApp.appending(path: "Host.swift"))
+
+        let scanner = ProjectActivityScanner(searchPaths: [temporaryDirectory], maxDepth: 6)
+        let snapshot = await scanner.scan()
+
+        XCTAssertTrue(snapshot.projects.isEmpty)
+    }
+
     func testScanSkipsNestedPackagesInsideFlutterSDKCheckout() async throws {
         let sdkRoot = temporaryDirectory.appending(path: "flutter", directoryHint: .isDirectory)
         let internalPackage = sdkRoot.appending(path: "engine/src/flutter", directoryHint: .isDirectory)

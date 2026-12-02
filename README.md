@@ -390,8 +390,9 @@ The live scanner currently inspects these storage candidate types:
   complete disk-usage map. Unreadable subtrees prevent their ancestors from being offered with a
   misleading partial size. Results are largest first, and opening a row scopes the preview to that path.
   The folder and model categories share one cancellable walk per scan; separate scans own separate caches.
-- Large files: any oversized file in Desktop, Downloads, Documents, Pictures, and Movies regardless of
-  type — documents (PDF, DOCX, CSV, spreadsheets, slides), datasets, archives, disk images, and more.
+- Large files: any oversized non-media file in Desktop, Downloads, Documents, Pictures, and Movies —
+  documents (PDF, DOCX, CSV, spreadsheets, slides), datasets, archives, disk images, and more. Videos and
+  images in the same folders are reported as Large videos / Large photos, so each file is counted once.
   The scanner collects from a 10 MB floor; a single configurable threshold (shared between Settings and
   the Large Files screen, default 100 MB) filters which sizes are shown, and the largest files are always
   retained when results are capped
@@ -421,7 +422,10 @@ The live scanner currently inspects these storage candidate types:
 - Simulators & emulators: Apple simulator runtimes and device instances, iOS Device Support debug
   symbols, and Android system images — view every installed item with its size and remove the ones you
   don't need. Apple-managed resources use `simctl`; filesystem-backed items are moved to Trash while
-  home-folder access remains active. Partial failures stay selected and report their removal error so
+  home-folder access remains active. In the sandboxed App Store build `simctl` cannot reach the runtime
+  disk-image service, so runtimes are read from CoreSimulator's registry and shown locked with a pointer
+  to Xcode › Settings › Components, and device availability is not reported from that failed probe.
+  Partial failures stay selected and report their removal error so
   they can be retried safely.
 - Applications: app bundles are moved to Trash through security-scoped Applications access. Bundles
   that require additional authorization use AppKit's `NSWorkspace.recycle` operation, which keeps

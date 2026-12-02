@@ -36,7 +36,7 @@ struct ProjectDetailView: View {
                     iconSystemName: project.iconFallback.symbolName,
                     iconTint: Color(hex: project.iconFallback.color),
                     title: project.name,
-                    subtitle: "\(project.iconFallback.rawValue) · \(project.activityStatus.label)",
+                    subtitle: "\(project.stackLabel) · \(project.activityStatus.label)",
                     trailing: .sizeBadge(
                         value: StorageFormatting.bytes(project.totalSize),
                         tint: AppTheme.accent

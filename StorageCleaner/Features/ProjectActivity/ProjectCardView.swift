@@ -25,9 +25,11 @@ struct ProjectCardView: View {
                         Text(project.name)
                             .font(.headline)
                             .lineLimit(1)
-                        Text(project.technology.rawValue)
+                        Text(project.stackLabel)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .help(project.stackNames.joined(separator: ", "))
                     }
 
                     Spacer()
@@ -76,7 +78,7 @@ struct ProjectCardView: View {
     }
 
     private var accessibilityDescription: String {
-        "\(project.name), \(project.technology.rawValue), \(project.activityStatus.label), "
+        "\(project.name), \(project.stackNames.joined(separator: ", ")), \(project.activityStatus.label), "
             + "\(StorageFormatting.bytes(project.totalSize)), modified \(project.lastModifiedRelative)"
     }
 }

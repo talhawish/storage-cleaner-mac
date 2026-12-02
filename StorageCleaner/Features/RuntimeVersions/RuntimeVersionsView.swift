@@ -15,6 +15,8 @@ struct RuntimeVersionsView: View {
     @State private var groups: [RuntimeVersionGroup] = []
     @State private var selectedURLs: Set<URL> = []
     @State private var isLoading = true
+    /// Sizes are still being measured; rows show a spinner only during this phase.
+    @State private var isMeasuringSizes = false
     @State private var cleanupRequest: FileCleanupRequest?
     @State private var isRemoving = false
     @State private var loadTask: Task<Void, Never>?
@@ -106,6 +108,7 @@ struct RuntimeVersionsView: View {
                         RuntimeVersionGroupCard(
                             group: group,
                             selectedURLs: selectedURLs,
+                            isMeasuringSizes: isMeasuringSizes,
                             onToggle: toggle,
                             onToggleAllOlder: { toggleAllOlder(in: group) }
                         )
@@ -282,11 +285,13 @@ private extension RuntimeVersionsView {
         // (nvm default, pyenv global, `.python-version`), so the user picks explicitly.
         selectedURLs = []
 
+        isMeasuringSizes = true
         let measured = await Task.detached(priority: .utility) {
             RuntimeVersionCatalog.measured(discovered)
         }.value
 
         guard !Task.isCancelled else { return }
+        isMeasuringSizes = false
         groups = measured
         loadTask = nil
     }

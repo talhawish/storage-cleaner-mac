@@ -3,7 +3,7 @@ import Foundation
 // MARK: - JSON + parsing helpers
 
 /// Pure parsing / naming helpers for ``EmulatorManagementService``. Split out
-/// so the service file stays under the 620-line SwiftLint limit; everything
+/// so the service file stays under the 600-line SwiftLint limit; everything
 /// here is side-effect free and directly unit-tested.
 extension EmulatorManagementService {
     /// Maps an Apple platform identifier (or runtime identifier) to a friendly OS name.
@@ -109,7 +109,7 @@ extension EmulatorManagementService {
         let name = (dict["name"] as? String) ?? (dict["deviceName"] as? String) ?? directory.lastPathComponent
         let runtime = (dict["runtime"] as? String) ?? ""
         let version = Self.runtimeVersionLabel(from: runtime)
-        let detail = runtime.isEmpty ? "Orphaned simulator device" : "Runtime: \(runtime)"
+        let detail = runtime.isEmpty ? "Orphaned simulator device" : version
         return SimulatorDeviceMetadata(title: name, versionLabel: version, detail: detail)
     }
 
@@ -156,10 +156,16 @@ extension EmulatorManagementService {
         }
     }
 
+    /// The line of simctl output that explains a failure. Skips the Xcode-license notice simctl
+    /// prints first from a sandbox, and prefers the explanation over a generic header ending in
+    /// ":" (e.g. "An error was encountered processing the command (…code=409):").
     static func firstMeaningfulLine(_ output: String) -> String {
-        output
+        let lines = output
             .split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { !$0.isEmpty } ?? "The simulator tool reported an error."
+            .filter { !$0.isEmpty && !$0.hasPrefix(xcodeLicenseNoticePrefix) }
+        return lines.first { !$0.hasSuffix(":") } ?? lines.first ?? "The simulator tool reported an error."
     }
+
+    private static let xcodeLicenseNoticePrefix = "You have not agreed to the Xcode license"
 }

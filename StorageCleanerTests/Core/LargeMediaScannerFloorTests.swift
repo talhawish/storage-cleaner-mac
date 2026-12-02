@@ -72,4 +72,37 @@ final class LargeMediaScannerFloorTests: XCTestCase {
         XCTAssertEqual(Set(result.finding?.filePaths.map(\.lastPathComponent) ?? []), ["big.heic", "mid.heic"])
         XCTAssertEqual(result.finding?.safety, .review)
     }
+
+    /// Regression: Large Files used to claim videos and photos too, so the Large Files screen
+    /// listed every large video twice and the reclaimable total counted it twice. Each large
+    /// file must now belong to exactly one of the three kinds.
+    func testLargeFileKindsPartitionFilesWithoutOverlap() async throws {
+        try write("demo.mov", bytes: 60_000)
+        try write("export.png", bytes: 60_000)
+        try write("backup.zip", bytes: 60_000)
+
+        let collector = FileSystemCollector()
+        let files = await LargeFileScanner(roots: [root], minimumBytes: 50_000, collector: collector).scan()
+        let videos = await LargeVideoScanner(roots: [root], minimumBytes: 50_000, collector: collector).scan()
+        let photos = await LargePhotoScanner(roots: [root], minimumBytes: 50_000, collector: collector).scan()
+
+        XCTAssertEqual(files.finding?.filePaths.map(\.lastPathComponent), ["backup.zip"])
+        XCTAssertEqual(videos.finding?.filePaths.map(\.lastPathComponent), ["demo.mov"])
+        XCTAssertEqual(photos.finding?.filePaths.map(\.lastPathComponent), ["export.png"])
+    }
+
+    /// Large videos and photos now cover the same folders as Large Files, so they must honor the
+    /// same safety policy: nothing hidden or inside generated/system folders.
+    func testLargeMediaSkipsHiddenAndGeneratedFolders() async throws {
+        let build = root.appending(path: "build", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: build, withIntermediateDirectories: true)
+        try Data(count: 60_000).write(to: build.appending(path: "render.mp4"))
+        try write(".hidden.mov", bytes: 60_000)
+        try write("keep.mov", bytes: 60_000)
+
+        let scanner = LargeVideoScanner(roots: [root], minimumBytes: 50_000, collector: FileSystemCollector())
+        let videos = await scanner.scan()
+
+        XCTAssertEqual(videos.finding?.filePaths.map(\.lastPathComponent), ["keep.mov"])
+    }
 }

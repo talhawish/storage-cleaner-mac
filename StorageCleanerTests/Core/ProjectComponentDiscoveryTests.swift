@@ -41,6 +41,27 @@ final class ProjectComponentDiscoveryTests: XCTestCase {
         )
     }
 
+    /// Regression: a Flutter app with a nested Nuxt landing site was labelled "Nuxt" in its
+    /// detail header, while the project list (correctly) called it Flutter.
+    func testNestedWebFrameworkDoesNotRenameANonJavaScriptRootProject() async throws {
+        let root = try makeDirectory("clubhop")
+        try Data("name: clubhop\nflutter:\n".utf8).write(to: root.appending(path: "pubspec.yaml"))
+        try Data(repeating: 1, count: 1_000).write(to: root.appending(path: "main.dart"))
+        try makeNuxtComponent(named: "landing", under: root)
+
+        let scanner = ProjectActivityScanner(
+            searchPaths: [temporaryDirectory],
+            maxDepth: 2,
+            minimumProjectSize: 1
+        )
+        let snapshot = await scanner.scan()
+        let project = try XCTUnwrap(snapshot.projects.first { $0.name == "clubhop" })
+
+        XCTAssertEqual(project.technology, .flutter)
+        XCTAssertEqual(project.iconFallback, .flutter)
+        XCTAssertEqual(project.components.map(\.name), ["landing"])
+    }
+
     func testDiscoversWorkspaceProjectBelowAContainerDirectory() throws {
         let root = try makeDirectory("workspace")
         try writePackage([:], to: root)

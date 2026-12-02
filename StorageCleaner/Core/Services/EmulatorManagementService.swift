@@ -55,6 +55,9 @@ struct EmulatorManagementService: Sendable {
     var measure: @Sendable (_ url: URL) -> Int64
     /// Moves an item to the Trash.
     var trashItem: @Sendable (_ url: URL) async throws -> Void
+    /// Reads CoreSimulator's on-disk runtime registry — the fallback when `simctl runtime list`
+    /// fails (it always does inside the App Sandbox).
+    var readRuntimeRegistry: @Sendable () -> [RegisteredSimulatorRuntime] = { [] }
 
     // MARK: - Discovery
 
@@ -74,7 +77,7 @@ struct EmulatorManagementService: Sendable {
         // enough to do sequentially without blocking the main thread.
         let runtimes = await discoverAppleRuntimes()
         let deviceSupport = discoverAppleDeviceSupport()
-        let simulatorDevices = await discoverSimulatorDevices()
+        let simulatorDevices = await discoverSimulatorDevices(trustingAvailability: runtimes.simctlListedRuntimes)
         let android = discoverAndroidImages()
         let images = (runtimes.images + deviceSupport + simulatorDevices.images + android)
             .sorted { lhs, rhs in
@@ -101,15 +104,19 @@ struct EmulatorManagementService: Sendable {
         }
     }
 
-    private func discoverAppleRuntimes() async -> (images: [EmulatorImage], failureMessage: String?) {
+    private func discoverAppleRuntimes() async -> AppleRuntimeDiscovery {
         // No simctl means no Xcode tooling: an empty result is a true empty, not a failure.
-        guard let simctl = locateSimctl() else { return ([], nil) }
+        guard let simctl = locateSimctl() else { return AppleRuntimeDiscovery(images: [], failureMessage: nil) }
         let output = await runCommand(simctl, ["runtime", "list", "-j"])
-        guard output.succeeded, let data = output.output.data(using: .utf8) else {
-            return ([], Self.simctlFailureMessage(listing: "simulator runtimes", output: output))
-        }
-        guard let decoded = try? JSONDecoder().decode([String: RuntimeJSON].self, from: data) else {
-            return ([], "simctl returned an unreadable simulator runtime list.")
+        guard output.succeeded, let data = output.output.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode([String: RuntimeJSON].self, from: data) else {
+            // simctl can't reach `simdiskimaged` from the App Sandbox. The registry on disk still
+            // lists the runtimes, so they stay visible (locked) rather than vanishing.
+            let registered = registryRuntimeImages()
+            let failure = output.succeeded
+                ? "simctl returned an unreadable simulator runtime list."
+                : Self.simctlFailureMessage(listing: "simulator runtimes", output: output)
+            return AppleRuntimeDiscovery(images: registered, failureMessage: registered.isEmpty ? failure : nil)
         }
 
         let isoFormatter = ISO8601DateFormatter()
@@ -141,7 +148,7 @@ struct EmulatorManagementService: Sendable {
                 lastUsed: lastUsed
             )
         }
-        return (images, nil)
+        return AppleRuntimeDiscovery(images: images, failureMessage: nil, simctlListedRuntimes: true)
     }
 
     /// One-line, user-presentable description of a failed `simctl` invocation.
@@ -164,8 +171,10 @@ struct EmulatorManagementService: Sendable {
         }
     }
 
-    private func discoverSimulatorDevices() async -> (images: [EmulatorImage], failureMessage: String?) {
-        let simctlDevices = await discoverSimulatorDevicesFromSimctl()
+    private func discoverSimulatorDevices(
+        trustingAvailability: Bool
+    ) async -> (images: [EmulatorImage], failureMessage: String?) {
+        let simctlDevices = await discoverSimulatorDevicesFromSimctl(trustingAvailability: trustingAvailability)
         guard simctlDevices.didInspect else { return ([], simctlDevices.failureMessage) }
 
         let orphanedFolders = discoverOrphanedSimulatorDeviceFolders(
@@ -174,7 +183,7 @@ struct EmulatorManagementService: Sendable {
         return (simctlDevices.images + orphanedFolders, nil)
     }
 
-    private func discoverSimulatorDevicesFromSimctl() async -> SimulatorDeviceDiscovery {
+    private func discoverSimulatorDevicesFromSimctl(trustingAvailability: Bool) async -> SimulatorDeviceDiscovery {
         guard let simctl = locateSimctl() else {
             return SimulatorDeviceDiscovery(
                 images: [], deviceDirectories: [], didInspect: false, failureMessage: nil
@@ -191,7 +200,7 @@ struct EmulatorManagementService: Sendable {
             )
         }
 
-        let inventory = simulatorDeviceInventory(from: decoded.devices)
+        let inventory = simulatorDeviceInventory(from: decoded.devices, trustingAvailability: trustingAvailability)
         return SimulatorDeviceDiscovery(
             images: inventory.images,
             deviceDirectories: inventory.directories,
@@ -200,8 +209,12 @@ struct EmulatorManagementService: Sendable {
         )
     }
 
+    /// `trustingAvailability` is false when simctl couldn't list runtimes: it then reports every
+    /// device as "unavailable · runtime profile not found", which describes the failed probe, not
+    /// the device, and would push users to delete healthy simulators.
     private func simulatorDeviceInventory(
-        from devicesByRuntime: [String: [SimulatorDeviceJSON]]
+        from devicesByRuntime: [String: [SimulatorDeviceJSON]],
+        trustingAvailability: Bool
     ) -> (images: [EmulatorImage], directories: Set<String>) {
         let isoFormatter = ISO8601DateFormatter()
         let root = simulatorDevicesRoot()
@@ -217,8 +230,9 @@ struct EmulatorManagementService: Sendable {
                 let version = Self.runtimeVersionLabel(from: runtimeIdentifier)
                 let lastUsed = device.lastBootedAt.flatMap(isoFormatter.date(from:))
                 let state = device.state.map { " · \($0)" } ?? ""
-                let availability = device.isAvailable == false ? " · Unavailable" : ""
-                let availabilityError = device.availabilityError.map { " · \($0)" } ?? ""
+                let isUnavailable = trustingAvailability && !device.isAvailable
+                let availability = isUnavailable ? " · Unavailable" : ""
+                let availabilityError = isUnavailable ? device.availabilityError.map { " · \($0)" } ?? "" : ""
                 images.append(
                     EmulatorImage(
                         id: device.udid,
@@ -227,7 +241,7 @@ struct EmulatorManagementService: Sendable {
                         versionLabel: version,
                         key: VersionKey.parse(version),
                         bytes: device.dataPathSize ?? directory.map(measure) ?? 0,
-                        detail: "Runtime: \(runtimeIdentifier)\(state)\(availability)\(availabilityError)",
+                        detail: "\(version)\(state)\(availability)\(availabilityError)",
                         removal: .simctlDevice(udid: device.udid),
                         // simctl refuses to delete a booted device. Keep it visible, but require
                         // the user to shut it down before presenting it as a cleanup candidate.
@@ -484,7 +498,8 @@ extension EmulatorManagementService {
             return FileManager.default.fileExists(atPath: url.path) ? url : nil
         },
         measure: { StorageFormatting.itemSize(at: $0) },
-        trashItem: { try await WorkspaceTrashMover().moveOneToTrash($0) }
+        trashItem: { try await WorkspaceTrashMover().moveOneToTrash($0) },
+        readRuntimeRegistry: { SimulatorRuntimeRegistry.read(from: SimulatorRuntimeRegistry.liveURL) }
     )
 }
 
@@ -519,6 +534,13 @@ private struct RuntimeJSON: Decodable {
         runtimeIdentifier = try container.decodeIfPresent(String.self, forKey: .runtimeIdentifier)
         lastUsedAt = try container.decodeIfPresent(String.self, forKey: .lastUsedAt)
     }
+}
+
+private struct AppleRuntimeDiscovery {
+    let images: [EmulatorImage]
+    let failureMessage: String?
+    /// `true` only when simctl itself listed the runtimes, so its device availability is reliable.
+    var simctlListedRuntimes = false
 }
 
 private struct SimulatorDeviceDiscovery: Sendable {

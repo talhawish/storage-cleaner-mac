@@ -110,6 +110,9 @@ struct EmulatorImage: Identifiable, Hashable, Sendable {
     /// `false` when the image cannot be removed (bundled with Xcode or currently in use).
     let isRemovable: Bool
     let lastUsed: Date?
+    /// Why a non-removable image is locked, when it is something other than "bundled with Xcode or
+    /// in use" — e.g. the sandbox blocking runtime deletion. Shown in place of the removal effect.
+    var lockedReason: String?
 }
 
 extension EmulatorImage {

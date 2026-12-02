@@ -6,14 +6,28 @@ struct LargeFileScanner: StorageCategoryScanning {
     private let scanner: FilePatternScanner
     private let safetyPolicy: LargeFileSafetyPolicy
 
-    init(
-        roots: [URL] = ScanPreferences.includingExternalVolumes([
+    /// User folders searched by the Large Files section. Large videos and photos are walked over
+    /// the same folders so every large file belongs to exactly one of the three kinds.
+    static var userFolderRoots: [URL] {
+        ScanPreferences.includingExternalVolumes([
             DependencyPaths.home("Desktop"),
             DependencyPaths.home("Downloads"),
             DependencyPaths.home("Documents"),
             DependencyPaths.home("Movies"),
             DependencyPaths.home("Pictures")
-        ]),
+        ])
+    }
+
+    /// Videos and images are reported by `LargeVideoScanner` / `LargePhotoScanner`. Claiming them
+    /// here too listed every large video twice and double-counted it in reclaimable totals.
+    static func isMediaClaimedElsewhere(_ record: FileRecord) -> Bool {
+        let fileExtension = record.pathExtensionLowercased
+        return DependencyPaths.Media.videoExtensions.contains(fileExtension)
+            || DependencyPaths.Media.allImageExtensions.contains(fileExtension)
+    }
+
+    init(
+        roots: [URL] = LargeFileScanner.userFolderRoots,
         minimumBytes: Int64 = LargeFileThreshold.collectionFloor.bytes,
         safetyPolicy: LargeFileSafetyPolicy = LargeFileSafetyPolicy(),
         modelDiscoveryPolicy: HomeStorageDiscoveryPolicy = .live,
@@ -32,6 +46,7 @@ struct LargeFileScanner: StorageCategoryScanning {
             // so the safety policy (which may stat for executability) only
             // runs for files already past the floor.
             record.bytes >= minimumBytes
+                && !Self.isMediaClaimedElsewhere(record)
                 && !Self.isLocalAIModel(record, policy: modelDiscoveryPolicy)
                 && safetyPolicy.isReviewSafeCandidate(record.url)
         }

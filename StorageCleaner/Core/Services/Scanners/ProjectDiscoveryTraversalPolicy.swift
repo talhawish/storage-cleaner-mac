@@ -61,8 +61,11 @@ enum ProjectDiscoveryTraversalPolicy {
         }
     }
 
-    /// A cloned Flutter SDK (`bin/flutter`, `packages/flutter/lib`, and
-    /// `engine/` or `dev/`). Gated on the caller's listing so ordinary
+    /// A cloned Flutter SDK: `bin/flutter`, `engine/` or `dev/`, `packages/` or the repo-root
+    /// `dartdoc_options.yaml`, and either the framework
+    /// (`packages/flutter/lib`) or the SDK-only `bin/internal/engine.version` stamp — a partial or
+    /// locally pruned clone without `packages/` must still be recognised, or its integration-test
+    /// apps surface as dozens of fake projects. Gated on the caller's listing so ordinary
     /// directories cost no extra syscalls.
     static func isFlutterSDKCheckout(
         _ directory: URL,
@@ -71,12 +74,14 @@ enum ProjectDiscoveryTraversalPolicy {
     ) -> Bool {
         let names = contents.fileNames
         guard names.contains("bin"),
-              names.contains("packages"),
-              names.contains("engine") || names.contains("dev") else { return false }
+              names.contains("engine") || names.contains("dev"),
+              names.contains("packages") || names.contains("dartdoc_options.yaml") else { return false }
         let binFlutter = directory.appending(path: "bin/flutter")
+        guard fileManager.fileExists(atPath: binFlutter.path) else { return false }
         let frameworkLibrary = directory.appending(path: "packages/flutter/lib", directoryHint: .isDirectory)
-        return fileManager.fileExists(atPath: binFlutter.path)
-            && fileManager.fileExists(atPath: frameworkLibrary.path)
+        let engineStamp = directory.appending(path: "bin/internal/engine.version")
+        return fileManager.fileExists(atPath: frameworkLibrary.path)
+            || fileManager.fileExists(atPath: engineStamp.path)
     }
 
     private static func isLibraryDataDirectory(_ directory: URL) -> Bool {

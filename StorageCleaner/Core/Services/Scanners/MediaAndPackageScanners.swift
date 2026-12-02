@@ -146,15 +146,12 @@ struct LargeVideoScanner: StorageCategoryScanning {
     private let scanner: FilePatternScanner
 
     init(
-        roots: [URL] = ScanPreferences.includingExternalVolumes([
-            DependencyPaths.home("Movies"),
-            DependencyPaths.home("Downloads"),
-            DependencyPaths.home("Desktop")
-        ]),
+        roots: [URL] = LargeFileScanner.userFolderRoots,
         minimumBytes: Int64 = LargeFileThreshold.collectionFloor.bytes,
+        safetyPolicy: LargeFileSafetyPolicy = LargeFileSafetyPolicy(),
         collector: any FileTraversing
     ) {
-        // Same floor and largest-first retention as Large Files, which
+        // Same roots, floor and largest-first retention as Large Files, which
         // displays these results: without them the 2,000-file cap kept
         // whichever small clips were enumerated first.
         scanner = FilePatternScanner(
@@ -167,6 +164,7 @@ struct LargeVideoScanner: StorageCategoryScanning {
         ) { record in
             record.bytes >= minimumBytes
                 && DependencyPaths.Media.videoExtensions.contains(record.pathExtensionLowercased)
+                && safetyPolicy.isReviewSafeCandidate(record.url)
         }
     }
 
@@ -214,15 +212,12 @@ struct LargePhotoScanner: StorageCategoryScanning {
     private let scanner: FilePatternScanner
 
     init(
-        roots: [URL] = ScanPreferences.includingExternalVolumes([
-            DependencyPaths.home("Pictures"),
-            DependencyPaths.home("Downloads"),
-            DependencyPaths.home("Desktop")
-        ]),
+        roots: [URL] = LargeFileScanner.userFolderRoots,
         minimumBytes: Int64 = LargeFileThreshold.collectionFloor.bytes,
+        safetyPolicy: LargeFileSafetyPolicy = LargeFileSafetyPolicy(),
         collector: any FileTraversing
     ) {
-        // See `LargeVideoScanner`: same floor and retention as Large Files.
+        // See `LargeVideoScanner`: same roots, floor and retention as Large Files.
         scanner = FilePatternScanner(
             kind: .largePhotos,
             domain: .photos,
@@ -233,6 +228,7 @@ struct LargePhotoScanner: StorageCategoryScanning {
         ) { record in
             record.bytes >= minimumBytes
                 && DependencyPaths.Media.allImageExtensions.contains(record.pathExtensionLowercased)
+                && safetyPolicy.isReviewSafeCandidate(record.url)
         }
     }
 

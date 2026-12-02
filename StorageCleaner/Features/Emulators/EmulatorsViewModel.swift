@@ -47,6 +47,9 @@ final class EmulatorsViewModel {
     private(set) var state: State = .loading
     private(set) var diagnosticMessage: String?
     private(set) var isDeleting = false
+    /// True while on-disk sizes are still being measured. Rows show a spinner only during this
+    /// phase, so a folder that genuinely measures 0 bytes never spins forever.
+    private(set) var isMeasuringSizes = false
     private(set) var cleanupFailureMessage: String?
     var selectedIDs: Set<String> = []
     var showConfirmation = false
@@ -218,10 +221,12 @@ final class EmulatorsViewModel {
         // Trash-managed folders (Device Support, simulator devices, Android images).
         apply(discovered, forceLoaded: false)
 
+        isMeasuringSizes = true
         let sized = await Task.detached(priority: .utility) { [service] in
             service.measuringRemainingSizes(in: discovered)
         }.value
         guard !Task.isCancelled else { return }
+        isMeasuringSizes = false
         apply(sized, forceLoaded: false)
 
         // Even on a fast Mac the load completes in a few ms; the loading affordance is

@@ -37,3 +37,6 @@ reports/
 
 .env
 
+
+# Local pnpm content-addressable store
+.pnpm-store/

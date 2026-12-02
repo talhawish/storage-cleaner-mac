@@ -5,6 +5,7 @@ struct EmulatorSectionCard: View {
     let platform: EmulatorPlatform
     let images: [EmulatorImage]
     let selectedIDs: Set<String>
+    let isMeasuringSizes: Bool
     let onToggle: (EmulatorImage) -> Void
     let onToggleAll: () -> Void
 
@@ -30,6 +31,7 @@ struct EmulatorSectionCard: View {
                     EmulatorRow(
                         image: image,
                         isSelected: selectedIDs.contains(image.id),
+                        isMeasuringSize: isMeasuringSizes,
                         onToggle: { onToggle(image) }
                     )
                 }

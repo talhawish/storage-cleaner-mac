@@ -5,6 +5,7 @@ import SwiftUI
 struct EmulatorRow: View {
     let image: EmulatorImage
     let isSelected: Bool
+    let isMeasuringSize: Bool
     let onToggle: () -> Void
 
     @State private var isHovering = false
@@ -21,7 +22,7 @@ struct EmulatorRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                Text(image.removal.effectDescription)
+                Text(image.lockedReason ?? image.removal.effectDescription)
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
@@ -54,27 +55,28 @@ struct EmulatorRow: View {
                 .foregroundStyle(.secondary)
                 .font(.system(size: 14))
                 .frame(width: 18)
-                .help("Bundled with Xcode or currently in use — can't be removed here.")
+                .help(image.lockedReason ?? "Bundled with Xcode or currently in use — can't be removed here.")
                 .accessibilityHidden(true)
         }
     }
 
     @ViewBuilder private var sizeLabel: some View {
-        if image.bytes > 0 {
-            Text(StorageFormatting.bytes(image.bytes))
-                .font(.callout.monospacedDigit().weight(.semibold))
-                .contentTransition(.numericText())
-        } else {
+        if image.bytes == 0, isMeasuringSize {
             ProgressView()
                 .controlSize(.small)
                 .frame(width: 44)
+                .accessibilityLabel("Measuring size")
+        } else {
+            Text(StorageFormatting.bytes(image.bytes))
+                .font(.callout.monospacedDigit().weight(.semibold))
+                .contentTransition(.numericText())
         }
     }
 
     private var accessibilityDescription: String {
         var parts = [image.title, image.detail]
-        if image.bytes > 0 { parts.append(StorageFormatting.bytes(image.bytes)) }
-        parts.append(image.isRemovable ? image.removal.effectDescription : "not removable")
+        if image.bytes > 0 || !isMeasuringSize { parts.append(StorageFormatting.bytes(image.bytes)) }
+        parts.append(image.isRemovable ? image.removal.effectDescription : image.lockedReason ?? "not removable")
         return parts.joined(separator: ", ")
     }
 }

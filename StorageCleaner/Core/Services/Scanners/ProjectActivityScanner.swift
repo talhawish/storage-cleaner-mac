@@ -230,9 +230,6 @@ actor ProjectActivityScanner {
         let directFrameworks = rootTechnologies.reduce(into: Set<ProjectFramework>()) { result, stack in
             result.formUnion(ProjectFramework.detected(at: dir, technology: stack, fileManager: fileMgr))
         }
-        let allFrameworks = components.reduce(into: directFrameworks) { result, component in
-            result.formUnion(component.frameworks)
-        }
         return ProjectInfo(
             name: dir.lastPathComponent,
             path: dir,
@@ -245,7 +242,11 @@ actor ProjectActivityScanner {
             childProjectCount: components.count,
             dependencySize: metrics.dependencySize,
             iconURL: metrics.iconURL,
-            iconFallback: ProjectIconFallback(frameworks: allFrameworks, technology: technology),
+            iconFallback: ProjectInfo.identity(
+                technology: technology,
+                directFrameworks: directFrameworks,
+                components: components
+            ),
             gitStatus: gitStatus
         )
     }

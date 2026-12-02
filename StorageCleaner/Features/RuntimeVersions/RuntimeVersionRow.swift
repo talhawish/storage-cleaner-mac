@@ -10,6 +10,7 @@ struct RuntimeVersionRow: View {
     let runtime: DevRuntime
     let requiresManualRemoval: Bool
     let isSelected: Bool
+    let isMeasuringSize: Bool
     let onToggle: () -> Void
 
     @State private var isHovering = false
@@ -81,14 +82,15 @@ struct RuntimeVersionRow: View {
     }
 
     @ViewBuilder private var sizeLabel: some View {
-        if item.bytes > 0 {
-            Text(StorageFormatting.bytes(item.bytes))
-                .font(.callout.monospacedDigit().weight(.medium))
-                .contentTransition(.numericText())
-        } else {
+        if item.bytes == 0, isMeasuringSize {
             ProgressView()
                 .controlSize(.small)
                 .frame(width: 44)
+                .accessibilityLabel("Measuring size")
+        } else {
+            Text(StorageFormatting.bytes(item.bytes))
+                .font(.callout.monospacedDigit().weight(.medium))
+                .contentTransition(.numericText())
         }
     }
 
@@ -99,7 +101,7 @@ struct RuntimeVersionRow: View {
         } else if requiresManualRemoval {
             parts.append("requires manual removal")
         }
-        if item.bytes > 0 { parts.append(StorageFormatting.bytes(item.bytes)) }
+        if item.bytes > 0 || !isMeasuringSize { parts.append(StorageFormatting.bytes(item.bytes)) }
         return parts.joined(separator: ", ")
     }
 }

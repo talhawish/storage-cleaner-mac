@@ -255,7 +255,7 @@ final class EmulatorManagementServiceTests: XCTestCase {
         XCTAssertEqual(sim.id, udid)
         XCTAssertEqual(sim.title, "iPhone 17 Pro")
         XCTAssertEqual(sim.versionLabel, "iOS 26.5")
-        XCTAssertTrue(sim.detail.contains("iOS-26-5"))
+        XCTAssertTrue(sim.detail.hasPrefix("iOS 26.5"), sim.detail)
         XCTAssertEqual(sim.bytes, 9_500_000_000)
         guard case let .simctlDevice(deviceUDID) = sim.removal else {
             return XCTFail("Known simulator devices should remove through simctl")

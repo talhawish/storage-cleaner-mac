@@ -120,11 +120,8 @@ struct ProjectInfo: Identifiable, Hashable, Sendable {
         self.childProjectCount = components.isEmpty ? childProjectCount : components.count
         self.dependencySize = dependencySize
         self.iconURL = iconURL
-        let allFrameworks = components.reduce(into: frameworks) { result, component in
-            result.formUnion(component.frameworks)
-        }
         self.iconFallback = iconFallback
-            ?? ProjectIconFallback(frameworks: allFrameworks, technology: technology)
+            ?? Self.identity(technology: technology, directFrameworks: frameworks, components: components)
         self.gitStatus = gitStatus
     }
 
