@@ -5,7 +5,7 @@ import SwiftUI
 /// of what was actually removed, and an optional "free before / after" pill
 /// when the caller captured disk-space snapshots.
 struct QuickCleanSuccessView: View {
-    let result: CleanupResult?
+    let outcome: QuickCleanOutcome?
     let cleanedCategories: [QuickCleanCleanedCategory]
     let freeBytesBefore: Int64?
     let freeBytesAfter: Int64?
@@ -14,7 +14,7 @@ struct QuickCleanSuccessView: View {
     let onClose: () -> Void
 
     init(
-        result: CleanupResult?,
+        outcome: QuickCleanOutcome?,
         cleanedCategories: [QuickCleanCleanedCategory],
         freeBytesBefore: Int64? = nil,
         freeBytesAfter: Int64? = nil,
@@ -22,7 +22,7 @@ struct QuickCleanSuccessView: View {
         onScanAgain: @escaping () -> Void,
         onClose: @escaping () -> Void
     ) {
-        self.result = result
+        self.outcome = outcome
         self.cleanedCategories = cleanedCategories
         self.freeBytesBefore = freeBytesBefore
         self.freeBytesAfter = freeBytesAfter
@@ -42,8 +42,8 @@ struct QuickCleanSuccessView: View {
             VStack(spacing: 8) {
                 Text(title)
                     .font(.title2.weight(.semibold))
-                if let result {
-                    Text(QuickCleanSummaryFormatter.summary(for: result))
+                if let outcome {
+                    Text(QuickCleanSummaryFormatter.summary(for: outcome))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -59,7 +59,7 @@ struct QuickCleanSuccessView: View {
                 }
             }
 
-            if let result, result.deletedCount > 0, !cleanedCategories.isEmpty {
+            if let outcome, outcome.cleanedCount > 0, !cleanedCategories.isEmpty {
                 cleanupBreakdown(categories: cleanedCategories)
                     .padding(.top, 4)
             }
@@ -101,50 +101,62 @@ struct QuickCleanSuccessView: View {
     }
 
     private var iconName: String {
-        if let result, result.failedCount > 0, result.deletedCount == 0 {
+        if let outcome, outcome.failedCount > 0, outcome.cleanedCount == 0 {
             return "exclamationmark.triangle.fill"
         }
         return "checkmark.seal.fill"
     }
 
     private var tint: Color {
-        if let result, result.failedCount > 0, result.deletedCount == 0 {
+        if let outcome, outcome.failedCount > 0, outcome.cleanedCount == 0 {
             return AppTheme.orange
         }
         return AppTheme.mint
     }
 
     private var title: String {
-        guard let result else { return "Clean Complete!" }
-        if result.deletedCount == 0 && result.failedCount == 0 {
+        guard let outcome else { return "Clean Complete!" }
+        if outcome.cleanedCount == 0 && outcome.failedCount == 0 {
             return "Nothing to clean"
         }
-        if result.deletedCount == 0 {
+        if outcome.cleanedCount == 0 {
             return "Cleanup failed"
         }
         return "Clean Complete!"
     }
+
+    private static let breakdownMaxHeight: CGFloat = 150
+    private static let unscrolledCategoryLimit = 5
 
     private func cleanupBreakdown(categories: [QuickCleanCleanedCategory]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Categories cleaned")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-            VStack(spacing: 6) {
-                ForEach(categories) { category in
-                    HStack(spacing: 8) {
-                        Image(systemName: category.icon)
-                            .foregroundStyle(category.tint)
-                            .accessibilityHidden(true)
-                        Text(category.name)
-                            .font(.subheadline)
-                        Spacer()
-                        Text(StorageFormatting.bytes(category.reclaimedBytes))
-                            .font(.subheadline.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(.secondary)
+            // Quick Clean can sweep two dozen categories; scroll instead of pushing the actions
+            // out of the fixed-height modal.
+            ScrollView {
+                VStack(spacing: 6) {
+                    ForEach(categories) { category in
+                        HStack(spacing: 8) {
+                            Image(systemName: category.icon)
+                                .foregroundStyle(category.tint)
+                                .frame(width: 18)
+                                .accessibilityHidden(true)
+                            Text(category.name)
+                                .font(.subheadline)
+                                .lineLimit(1)
+                            Spacer()
+                            Text(StorageFormatting.bytes(category.reclaimedBytes))
+                                .font(.subheadline.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
                     }
                 }
             }
+            .frame(maxHeight: Self.breakdownMaxHeight)
+            .fixedSize(horizontal: false, vertical: categories.count <= Self.unscrolledCategoryLimit)
             .padding(14)
             .frame(maxWidth: .infinity)
             .background(

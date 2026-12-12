@@ -32,7 +32,7 @@ struct InAppSettingsView: View {
     private var largeFileThresholdMB = LargeFileThreshold.defaultMegabytes
     @AppStorage("appearanceMode")
     private var appearanceMode: AppearanceMode = .system
-    @AppStorage("inactivityThreshold")
+    @AppStorage(InactivityThreshold.storageKey)
     private var inactivityThreshold: InactivityThreshold = .oneMonth
     @AppStorage(CleanupPreferences.deletesRegenerableItemsKey)
     private var deletesRegenerableItemsPermanently = CleanupPreferences.deletesRegenerableItemsDefault

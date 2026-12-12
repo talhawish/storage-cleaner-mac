@@ -8,10 +8,12 @@ struct AppContainer: Sendable {
     let subscriptionService: any SubscriptionService
     let dockerService: DockerService
     let emulatorService: any EmulatorsServicing
+    let quickCleanSources: QuickCleanSources
 
     static var live: AppContainer {
         let permissionHandler = FileSystemPermissionService()
         let dockerService = DockerService.live
+        let emulatorService = EmulatorManagementService.live
         return AppContainer(
             storageScanner: SecurityScopedStorageScanner(
                 scanner: LiveStorageScanner.live(dockerService: dockerService),
@@ -22,7 +24,8 @@ struct AppContainer: Sendable {
             diskSpaceReader: LiveDiskSpaceService.shared,
             subscriptionService: StoreKitSubscriptionService(),
             dockerService: dockerService,
-            emulatorService: EmulatorManagementService.live
+            emulatorService: emulatorService,
+            quickCleanSources: .live(docker: dockerService, emulators: emulatorService)
         )
     }
 
@@ -39,7 +42,9 @@ struct AppContainer: Sendable {
                     entitlement: arguments.contains("--use-demo-free-subscription") ? .free : .lifetime
                 ),
                 dockerService: .demo(),
-                emulatorService: DemoEmulatorService()
+                emulatorService: DemoEmulatorService(),
+                // Demo launches never walk the developer's real projects, Docker, or simulators.
+                quickCleanSources: .none
             )
         }
 

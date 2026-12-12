@@ -44,9 +44,7 @@ final class QuickCleanViewModelTests: XCTestCase {
             options: [makeOption(id: "x", path: dir.path)],
             enabledIDs: ["x"]
         )
-        let viewModel = QuickCleanViewModel(onClean: { _ in
-            CleanupResult(deletedURLs: [], deletedItems: [], failedURLs: [], totalBytesReclaimed: 0)
-        })
+        let viewModel = QuickCleanViewModel(onClean: { _ in .empty })
         let scan = await scanner.scan()
         viewModel.setScanResultForTesting(scan)
 
@@ -62,9 +60,7 @@ final class QuickCleanViewModelTests: XCTestCase {
             enabledIDs: ["missing"]
         )
         let scan = await scanner.scan()
-        let viewModel = QuickCleanViewModel(onClean: { _ in
-            CleanupResult(deletedURLs: [], deletedItems: [], failedURLs: [], totalBytesReclaimed: 0)
-        })
+        let viewModel = QuickCleanViewModel(onClean: { _ in .empty })
         viewModel.setScanResultForTesting(scan)
         XCTAssertEqual(viewModel.phase, .success)
         XCTAssertFalse(viewModel.hasSelection)
@@ -75,7 +71,9 @@ final class QuickCleanViewModelTests: XCTestCase {
         let pathA = temporaryDirectory.appending(path: "a", directoryHint: .isDirectory).path
         let pathB = temporaryDirectory.appending(path: "b", directoryHint: .isDirectory).path
         try FileManager.default.createDirectory(at: URL(fileURLWithPath: pathA), withIntermediateDirectories: true)
+        try Data(count: 1_000).write(to: URL(fileURLWithPath: pathA).appending(path: "data.bin"))
         try FileManager.default.createDirectory(at: URL(fileURLWithPath: pathB), withIntermediateDirectories: true)
+        try Data(count: 1_000).write(to: URL(fileURLWithPath: pathB).appending(path: "data.bin"))
 
         let options = [
             makeOption(id: "a", path: pathA),
@@ -83,9 +81,7 @@ final class QuickCleanViewModelTests: XCTestCase {
         ]
         let scanner = QuickCleanScanner(options: options, enabledIDs: ["a", "b"])
         let scan = await scanner.scan()
-        let viewModel = QuickCleanViewModel(onClean: { _ in
-            CleanupResult(deletedURLs: [], deletedItems: [], failedURLs: [], totalBytesReclaimed: 0)
-        })
+        let viewModel = QuickCleanViewModel(onClean: { _ in .empty })
         viewModel.setScanResultForTesting(scan)
 
         XCTAssertEqual(viewModel.totalSelectedItems, 2)
@@ -99,15 +95,14 @@ final class QuickCleanViewModelTests: XCTestCase {
     func testToggleCategorySelectsAndDeselects() async throws {
         let path = temporaryDirectory.appending(path: "toggle", directoryHint: .isDirectory).path
         try FileManager.default.createDirectory(at: URL(fileURLWithPath: path), withIntermediateDirectories: true)
+        try Data(count: 1_000).write(to: URL(fileURLWithPath: path).appending(path: "data.bin"))
 
         let scanner = QuickCleanScanner(
             options: [makeOption(id: "toggle", path: path)],
             enabledIDs: ["toggle"]
         )
         let scan = await scanner.scan()
-        let viewModel = QuickCleanViewModel(onClean: { _ in
-            CleanupResult(deletedURLs: [], deletedItems: [], failedURLs: [], totalBytesReclaimed: 0)
-        })
+        let viewModel = QuickCleanViewModel(onClean: { _ in .empty })
         viewModel.setScanResultForTesting(scan)
         let category = try XCTUnwrap(viewModel.populatedCategories.first)
 
@@ -137,13 +132,16 @@ final class QuickCleanViewModelTests: XCTestCase {
         )
         let scan = await scanner.scan()
         let locked = URL(filePath: "/tmp/locked.bin")
-        let viewModel = QuickCleanViewModel(onClean: { urls in
-            let deleted = urls.map { DeletedItem(originalURL: $0, bytesReclaimed: 10) }
-            return CleanupResult(
-                deletedURLs: urls,
-                deletedItems: deleted,
-                failedURLs: [(locked, CleanupError.fileNotFound(locked))],
-                totalBytesReclaimed: 10
+        let viewModel = QuickCleanViewModel(onClean: { request in
+            let deleted = request.urls.map { DeletedItem(originalURL: $0, bytesReclaimed: 10) }
+            return QuickCleanOutcome(
+                files: CleanupResult(
+                    deletedURLs: request.urls,
+                    deletedItems: deleted,
+                    failedURLs: [(locked, CleanupError.fileNotFound(locked))],
+                    totalBytesReclaimed: 10
+                ),
+                actions: []
             )
         })
         viewModel.setScanResultForTesting(scan)
@@ -156,14 +154,12 @@ final class QuickCleanViewModelTests: XCTestCase {
 
         XCTAssertEqual(viewModel.phase, .success)
         XCTAssertNotNil(viewModel.failureMessage)
-        XCTAssertTrue(viewModel.failureMessage?.contains("1 item") ?? false)
+        XCTAssertTrue(viewModel.failureMessage?.contains("1 item could not be cleaned") ?? false)
     }
 
     @MainActor
     func testAccessDeniedScanTransitionsToNeedsAccessPhase() {
-        let viewModel = QuickCleanViewModel(onClean: { _ in
-            CleanupResult(deletedURLs: [], deletedItems: [], failedURLs: [], totalBytesReclaimed: 0)
-        })
+        let viewModel = QuickCleanViewModel(onClean: { _ in .empty })
         viewModel.setScanResultForTesting(
             QuickCleanScan(categories: [], accessDenied: true)
         )

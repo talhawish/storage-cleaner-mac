@@ -38,8 +38,23 @@ enum DeveloperToolCaches {
     private static let toolEntries: [Entry] = [
         Entry(name: "Playwright browsers", paths: libraryCaches("ms-playwright", "ms-playwright-go")),
         Entry(name: "Puppeteer browsers", paths: [home(".cache/puppeteer")]),
-        Entry(name: "CocoaPods", paths: libraryCaches("CocoaPods")),
+        // Only the public spec repos: a private spec repo added with `pod repo add` is not
+        // re-created automatically, so it stays.
+        Entry(
+            name: "CocoaPods",
+            paths: libraryCaches("CocoaPods") + [home(".cocoapods/repos/trunk"), home(".cocoapods/repos/master")]
+        ),
+        Entry(name: "Carthage", paths: libraryCaches("org.carthage.CarthageKit")),
         Entry(name: "Go build cache", paths: libraryCaches("go-build")),
+        Entry(name: "golangci-lint", paths: libraryCaches("golangci-lint")),
+        Entry(name: "Turborepo", paths: libraryCaches("turbo")),
+        Entry(name: "Cypress binaries", paths: libraryCaches("Cypress")),
+        Entry(name: "Selenium drivers", paths: [home(".cache/selenium")]),
+        Entry(name: "ccache & sccache", paths: libraryCaches("ccache", "Mozilla.sccache")),
+        Entry(name: "Zig", paths: [home(".cache/zig")]),
+        Entry(name: "Coursier (Scala)", paths: libraryCaches("Coursier")),
+        Entry(name: "Hex packages (Elixir)", paths: [home(".hex/packages")]),
+        Entry(name: "Dart analysis server", paths: [home(".dartServer/.analysis-driver")]),
         Entry(name: "Yarn (v1) cache", paths: libraryCaches("Yarn")),
         Entry(name: "node-gyp headers", paths: libraryCaches("node-gyp") + [home(".cache/node-gyp")]),
         Entry(name: "TypeScript", paths: libraryCaches("typescript")),
@@ -53,7 +68,10 @@ enum DeveloperToolCaches {
         Entry(name: "Firebase CLI", paths: [home(".cache/firebase")]),
         Entry(name: "Node & Corepack", paths: [home(".cache/node")]),
         Entry(name: "VS Code ripgrep", paths: [home(".cache/vscode-ripgrep")]),
-        Entry(name: "Android CLI cache", paths: [home(".android/cache"), home(".android/metrics")]),
+        Entry(
+            name: "Android CLI cache",
+            paths: [home(".android/cache"), home(".android/metrics"), home(".android/build-cache")]
+        ),
         Entry(name: "SwiftLint", paths: libraryCaches("SwiftLint"))
     ]
 

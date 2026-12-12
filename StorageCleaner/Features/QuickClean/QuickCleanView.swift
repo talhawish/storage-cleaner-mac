@@ -9,7 +9,6 @@ struct QuickCleanView: View {
     @Environment(\.dismiss)
     private var dismiss
     @State private var viewModel: QuickCleanViewModel
-    @State private var expandedCategoryIDs: Set<String> = []
     @State private var showCleanConfirmation = false
 
     /// Pre-built view model. The dashboard uses this entry point so the
@@ -21,23 +20,6 @@ struct QuickCleanView: View {
     ) {
         self.onOpenSettings = onOpenSettings
         _viewModel = State(initialValue: viewModel)
-    }
-
-    /// Convenience initializer for callers (UI tests, previews) that don't
-    /// need disk-space telemetry or security-scoped access. Builds a
-    /// default `QuickCleanViewModel` internally.
-    init(
-        onClean: @escaping @MainActor ([URL]) async -> CleanupResult,
-        onOpenSettings: (() -> Void)? = nil,
-        freeBytesProvider: (@MainActor () async -> Int64?)? = nil
-    ) {
-        self.onOpenSettings = onOpenSettings
-        _viewModel = State(
-            initialValue: QuickCleanViewModel(
-                onClean: onClean,
-                volumeProvider: freeBytesProvider ?? { nil }
-            )
-        )
     }
 
     var body: some View {
@@ -86,7 +68,7 @@ struct QuickCleanView: View {
     private var headerSubtitle: String {
         switch viewModel.phase {
         case .idle:
-            return "Scan and remove safe-to-delete files in one step"
+            return "Caches, build output, Docker, and simulators in one step"
         case .scanning:
             return "Scanning enabled categories…"
         case .review:
@@ -94,9 +76,9 @@ struct QuickCleanView: View {
         case .cleaning:
             return "Cleaning selected items…"
         case .success:
-            if let result = viewModel.lastResult,
-               result.deletedCount == 0,
-               result.failedCount == 0 {
+            if let outcome = viewModel.lastOutcome,
+               outcome.cleanedCount == 0,
+               outcome.failedCount == 0 {
                 return "No items were found to clean"
             }
             return "Cleanup finished"
@@ -141,14 +123,14 @@ struct QuickCleanView: View {
                 ForEach(viewModel.populatedCategories) { category in
                     QuickCleanCategoryCard(
                         category: category,
-                        isExpanded: expandedCategoryIDs.contains(category.id) || expandedCategoryIDs.isEmpty,
+                        isExpanded: viewModel.isExpanded(category),
                         isFullySelected: viewModel.isCategoryFullySelected(category),
                         isPartiallySelected: viewModel.isCategoryPartiallySelected(category),
                         tint: category.tint,
                         onToggleCategory: { viewModel.toggleCategory(category) },
-                        onToggleExpansion: { toggleExpansion(for: category.id) },
-                        onToggleItem: { viewModel.toggle($0.url) },
-                        isItemSelected: { viewModel.isSelected($0.url) }
+                        onToggleExpansion: { viewModel.toggleExpansion(category) },
+                        onToggleItem: { viewModel.toggle($0.target) },
+                        isItemSelected: { viewModel.isSelected($0.target) }
                     )
                 }
             }
@@ -189,7 +171,7 @@ struct QuickCleanView: View {
 
     private var successView: some View {
         QuickCleanSuccessView(
-            result: viewModel.lastResult,
+            outcome: viewModel.lastOutcome,
             cleanedCategories: cleanedCategories(),
             freeBytesBefore: viewModel.freeBytesAtStart,
             freeBytesAfter: viewModel.freeBytesAtEnd,
@@ -200,39 +182,21 @@ struct QuickCleanView: View {
     }
 
     private func cleanedCategories() -> [QuickCleanCleanedCategory] {
-        guard let result = viewModel.lastResult else { return [] }
-        return viewModel.scan.cleanedCategories(in: result)
+        guard let outcome = viewModel.lastOutcome else { return [] }
+        return viewModel.scan.cleanedCategories(in: outcome)
     }
 
     // MARK: - Confirmation
 
-    @ViewBuilder private var confirmationSheet: some View {
-        let urls = viewModel.selection
-            .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
-        DeleteConfirmationSheet(
-            selectedURLs: urls,
-            totalBytes: viewModel.totalSelectedBytes,
-            onDelete: {
+    private var confirmationSheet: some View {
+        QuickCleanConfirmationSheet(
+            categories: viewModel.populatedCategories,
+            selection: viewModel.selection,
+            onConfirm: {
                 showCleanConfirmation = false
                 viewModel.performCleanup()
             },
             onCancel: { showCleanConfirmation = false }
         )
-    }
-
-    // MARK: - Helpers
-
-    private func toggleExpansion(for id: String) {
-        if expandedCategoryIDs.isEmpty {
-            // First interaction: collapse everything except the tapped one.
-            expandedCategoryIDs = Set(viewModel.populatedCategories.map(\.id))
-                .subtracting([id])
-            return
-        }
-        if expandedCategoryIDs.contains(id) {
-            expandedCategoryIDs.remove(id)
-        } else {
-            expandedCategoryIDs.insert(id)
-        }
     }
 }

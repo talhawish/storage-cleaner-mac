@@ -123,6 +123,14 @@ Mirror it with a test under `StorageCleanerTests/`.
   Android system images on disk, and removes them per platform: `xcrun simctl runtime delete`
   (re-downloadable) for Apple, Trash for Android. The screen (`Features/Emulators/`) is self-contained
   with live discovery like `AppsView`; nothing is pre-selected for removal.
+* **Quick Clean** (`Features/QuickClean/`) sweeps the options in `CleanupOptionsRegistry`. A
+  `CleanupOption.Source` decides where items come from: fixed `paths`, AI model stores, Android Studio
+  discovery, inactive projects (`ProjectActivityScanner` + `ProjectDependencyInventory`), Docker, or
+  unavailable simulators — the last two are tool actions run by `QuickCleanActionPerformer`, not file
+  deletes. Add new cache locations to `DependencyPaths` / `DeveloperToolCaches` (so the scanners and
+  `RegenerableContentPolicy` see them too), never as string literals only in the registry.
+  `QuickCleanPreferences` is the single source of truth for enabled options; when adding an option,
+  leave `legacyOptionIDs` unchanged so the new option turns on for existing users if it is safe.
 * **Persistence** (`SwiftData`: `StoredScan`/`StoredFinding`/`StoredCleanupAction`) is wired via
   `PersistenceController.shared` on the `WindowGroup`.
 

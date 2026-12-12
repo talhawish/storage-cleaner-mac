@@ -296,7 +296,8 @@ the split before anything happens ("Delete immediately" vs. "Move to Trash", wit
 
 - **Delete immediately** — content its tool rebuilds on demand, recognized by
   `RegenerableContentPolicy`: DerivedData, `~/Library/Caches/*`, CoreSimulator caches, Device Support
-  packs, npm/pnpm/yarn/Bun/pip/uv/Cargo/Go/Composer/NuGet/Gradle/pub download caches, and project build
+  packs, Android emulator quick-boot snapshots, npm/pnpm/yarn/Bun/pip/uv/Cargo/Go/Composer/NuGet/Gradle/pub
+  download caches, and project build
   folders *only when the generating manifest sits beside them* (`node_modules`/`.vite` + `package.json`, `target`
   + `Cargo.toml`, `Pods` + `Podfile`, `build` + Gradle/Flutter manifests, `bin`/`obj` + `*.csproj`, …).
   Items already in the Trash are always removed permanently. Read-only caches (Go's module cache) are
@@ -335,6 +336,37 @@ actual operation and error; they do not assume every failure is a Full Disk Acce
 Cleanup History keeps one latest overall scan snapshot for context and lists only real cleanup
 actions below it; newer full scans replace older scan-only records so routine scanning does not
 fill the audit trail with "No cleanup" entries.
+
+### Quick Clean
+
+Quick Clean is the one-step sweep for a developer machine. It scans every category enabled in
+Settings → Safe to Delete (`CleanupOptionsRegistry`), concurrently, and lists each item with its full
+path or effect before anything happens. Safe categories are preselected; review-first ones are not.
+
+- **Package and tool caches**: npm, pnpm, Yarn, Bun, Gradle (caches, wrapper dists, daemon logs),
+  Kotlin/Native, Ivy, Flutter/pub, Cargo, pip/Poetry/Pipenv/uv/Hatch download caches (never
+  virtualenvs), Composer, RubyGems/Bundler, NuGet (global packages and HTTP caches), Go modules, Homebrew,
+  Xcode DerivedData and caches, SwiftPM, CocoaPods (public spec repos only), Carthage, Go build,
+  golangci-lint, Turborepo, Cypress, Playwright, Puppeteer, Selenium, ccache/sccache, Zig, Coursier,
+  Hex, the Dart analysis server, JetBrains and VS Code-family editor caches, and browser caches.
+- **Inactive project build output** (on by default): `node_modules`, `target`, `build`, `.gradle`,
+  `Pods`, `.build`, `.dart_tool`, `.next`, composer `vendor` with a lock file, … in projects untouched
+  for the Project Activity inactivity threshold. Only folders `RegenerableContentPolicy` recognizes
+  are in this category; virtualenvs, `dist`, and unpinned vendor trees are a separate review-first
+  category that moves to the Trash. Source code is never touched.
+- **Docker** (on by default): build cache and dangling images that no container uses, through
+  `docker builder prune` / `docker image prune`. Tagged images, containers, and volumes stay on the
+  Docker screen.
+- **Simulators and emulators**: iOS Device Support packs, simulator devices whose runtime is no longer
+  installed (`xcrun simctl delete`), Android Studio's versioned caches, and quick-boot snapshots of
+  emulators that aren't running.
+- **Review-first, off by default**: Xcode archives, the Maven repository, AI models, crash logs, and
+  the Trash.
+
+Items nested inside another selected item are dropped so no byte is counted twice. A release that adds
+a safe category switches it on for existing users (`QuickCleanPreferences` records which options a
+user has seen), while anything the user turned off stays off. Every run, including Docker and
+simulator actions, is written to Cleanup History.
 
 ## Detection coverage
 

@@ -55,6 +55,9 @@ final class QuickCleanScannerTests: XCTestCase {
             at: URL(fileURLWithPath: secondPath),
             withIntermediateDirectories: true
         )
+        for path in [firstPath, secondPath] {
+            try Data(count: 1_000).write(to: URL(fileURLWithPath: path).appending(path: "data.bin"))
+        }
 
         let options = [
             makeOption(id: "first", name: "First", path: firstPath),
@@ -84,7 +87,9 @@ final class QuickCleanScannerTests: XCTestCase {
         let pathA = temporaryDirectory.appending(path: "a", directoryHint: .isDirectory).path
         let pathB = temporaryDirectory.appending(path: "b", directoryHint: .isDirectory).path
         try FileManager.default.createDirectory(at: URL(fileURLWithPath: pathA), withIntermediateDirectories: true)
+        try Data(count: 1_000).write(to: URL(fileURLWithPath: pathA).appending(path: "data.bin"))
         try FileManager.default.createDirectory(at: URL(fileURLWithPath: pathB), withIntermediateDirectories: true)
+        try Data(count: 1_000).write(to: URL(fileURLWithPath: pathB).appending(path: "data.bin"))
 
         let options = [
             makeOption(id: "a", name: "A", path: pathA),

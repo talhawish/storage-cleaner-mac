@@ -246,7 +246,8 @@ struct EmulatorManagementService: Sendable {
                         // simctl refuses to delete a booted device. Keep it visible, but require
                         // the user to shut it down before presenting it as a cleanup candidate.
                         isRemovable: !Self.isBooted(device.state),
-                        lastUsed: lastUsed
+                        lastUsed: lastUsed,
+                        isUnavailable: isUnavailable
                     )
                 )
             }

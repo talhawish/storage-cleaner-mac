@@ -9,28 +9,11 @@ import SwiftUI
 /// data, safe to remove without review) from review-first options
 /// (user-created content or toolchains that the user might still need).
 struct SafeToDeleteView: View {
-    @AppStorage("enabledCleanupOptions")
-    private var enabledOptionsData = ""
     @State private var enabledOptions: Set<String> = []
     @State private var showResetConfirmation = false
     @State private var searchText = ""
 
-    private let optionColorPalette: [String: Color] = [
-        "blue": AppTheme.accent,
-        "cyan": AppTheme.cyan,
-        "mint": AppTheme.mint,
-        "orange": AppTheme.orange,
-        "pink": AppTheme.pink,
-        "rose": AppTheme.rose,
-        "indigo": AppTheme.indigo,
-        "teal": AppTheme.teal,
-        "violet": AppTheme.violet,
-        "yellow": .yellow,
-        "red": .red,
-        "green": .green,
-        "gray": .gray,
-        "purple": AppTheme.violet
-    ]
+    private let preferences = QuickCleanPreferences()
 
     private var allOptions: [CleanupOption] {
         CleanupOptionsRegistry.allOptions
@@ -84,7 +67,7 @@ struct SafeToDeleteView: View {
         .background(AppTheme.appBackground)
         .navigationTitle("Safe to Delete")
         .onAppear { loadEnabled() }
-        .onChange(of: enabledOptions) { saveEnabled() }
+
         .toolbar {
             ToolbarItem(placement: .automatic) {
                 Button("Reset to Defaults") {
@@ -107,7 +90,7 @@ struct SafeToDeleteView: View {
                     isProminent: true,
                     isDefault: true,
                     action: {
-                        enabledOptions = CleanupOptionsRegistry.safeByDefaultIDs
+                        updateEnabled(CleanupOptionsRegistry.safeByDefaultIDs)
                     }
                 ),
                 cancel: AppModalActionBar.CancelAction(title: "Cancel")
@@ -239,12 +222,12 @@ struct SafeToDeleteView: View {
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                Image(systemName: iconForCategory(category))
+                Image(systemName: category.symbolName)
                     .font(AppTheme.Typography.rowLabel)
-                    .foregroundStyle(colorForCategory(category))
+                    .foregroundStyle(category.tint)
                     .frame(width: 28, height: 28)
                     .background(
-                        colorForCategory(category).opacity(0.12),
+                        category.tint.opacity(0.12),
                         in: RoundedRectangle(cornerRadius: AppTheme.Radius.small)
                     )
                     .accessibilityHidden(true)
@@ -297,11 +280,11 @@ struct SafeToDeleteView: View {
 
             ZStack {
                 RoundedRectangle(cornerRadius: AppTheme.Radius.small, style: .continuous)
-                    .fill(colorForString(option.iconColor).opacity(0.12))
+                    .fill(option.paletteTint.opacity(0.12))
                     .frame(width: 32, height: 32)
                 Image(systemName: option.icon)
                     .font(AppTheme.Typography.rowLabel)
-                    .foregroundStyle(colorForString(option.iconColor))
+                    .foregroundStyle(option.paletteTint)
             }
             .accessibilityHidden(true)
 
@@ -339,54 +322,23 @@ struct SafeToDeleteView: View {
     }
 
     private func toggleAllInCategory(_ options: [CleanupOption]) {
-        if allInCategoryEnabled(options) {
-            options.forEach { enabledOptions.remove($0.id) }
-        } else {
-            options.forEach { enabledOptions.insert($0.id) }
-        }
+        let ids = Set(options.map(\.id))
+        updateEnabled(allInCategoryEnabled(options) ? enabledOptions.subtracting(ids) : enabledOptions.union(ids))
     }
 
     private func toggleOption(_ id: String) {
-        if enabledOptions.contains(id) {
-            enabledOptions.remove(id)
-        } else {
-            enabledOptions.insert(id)
-        }
+        updateEnabled(enabledOptions.symmetricDifference([id]))
     }
 
     private func loadEnabled() {
-        if enabledOptionsData.isEmpty {
-            enabledOptions = CleanupOptionsRegistry.safeByDefaultIDs
-        } else {
-            enabledOptions = Set(enabledOptionsData.components(separatedBy: ","))
-        }
+        enabledOptions = preferences.enabledOptionIDs
     }
 
-    private func saveEnabled() {
-        enabledOptionsData = enabledOptions.sorted().joined(separator: ",")
+    /// Saves only on a user change: merely viewing the screen must not mark new options as seen,
+    /// or a future default-on option would stay off for this user.
+    private func updateEnabled(_ ids: Set<String>) {
+        enabledOptions = ids
+        preferences.setEnabledOptionIDs(ids)
     }
 
-    // MARK: - Styling
-
-    private func iconForCategory(_ category: CleanupOption.Category) -> String {
-        switch category {
-        case .developerTools: "chevron.left.forwardslash.chevron.right"
-        case .caches: "archivebox.fill"
-        case .system: "gearshape.fill"
-        case .emulators: "apps.iphone"
-        }
-    }
-
-    private func colorForCategory(_ category: CleanupOption.Category) -> Color {
-        switch category {
-        case .developerTools: AppTheme.accent
-        case .caches: AppTheme.orange
-        case .system: .secondary
-        case .emulators: AppTheme.mint
-        }
-    }
-
-    private func colorForString(_ name: String) -> Color {
-        optionColorPalette[name, default: .secondary]
-    }
 }

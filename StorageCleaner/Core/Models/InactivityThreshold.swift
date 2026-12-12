@@ -9,6 +9,15 @@ enum InactivityThreshold: Int, CaseIterable, Identifiable, Codable, Sendable {
     case threeMonths = 90
     case sixMonths = 180
 
+    /// `UserDefaults` key shared by the Settings picker (`@AppStorage`) and Quick Clean.
+    static let storageKey = "inactivityThreshold"
+    static let defaultValue: InactivityThreshold = .oneMonth
+
+    /// The threshold the user picked, read at the moment it is needed.
+    static var current: InactivityThreshold {
+        InactivityThreshold(rawValue: UserDefaults.standard.integer(forKey: storageKey)) ?? defaultValue
+    }
+
     var id: Int { rawValue }
 
     /// The threshold in days.

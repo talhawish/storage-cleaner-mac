@@ -33,7 +33,7 @@ final class AIModelCacheScannerTests: XCTestCase {
         XCTAssertFalse(roots.contains(DependencyPaths.home(".cache/huggingface")))
         XCTAssertTrue(roots.contains(DependencyPaths.home(".lmstudio/models")))
         let option = try XCTUnwrap(CleanupOptionsRegistry.allOptions.first { $0.storageKind == .aiModelCaches })
-        XCTAssertEqual(option.paths, roots.map(\.path))
+        XCTAssertEqual(option.paths.map(UserHomeDirectory.expandingTilde(in:)), roots.map(\.path))
         XCTAssertEqual(option.safety, .review)
         XCTAssertFalse(option.isSafeByDefault)
     }

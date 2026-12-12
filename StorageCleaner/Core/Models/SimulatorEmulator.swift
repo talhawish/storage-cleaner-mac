@@ -113,6 +113,9 @@ struct EmulatorImage: Identifiable, Hashable, Sendable {
     /// Why a non-removable image is locked, when it is something other than "bundled with Xcode or
     /// in use" — e.g. the sandbox blocking runtime deletion. Shown in place of the removal effect.
     var lockedReason: String?
+    /// `true` for a simulator device whose runtime is no longer installed: it can't boot, so
+    /// Quick Clean offers to delete it.
+    var isUnavailable = false
 }
 
 extension EmulatorImage {

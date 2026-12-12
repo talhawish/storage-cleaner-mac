@@ -1,5 +1,9 @@
 import SwiftUI
 
+/// One category Quick Clean can sweep. Most options are a fixed list of cache folders (`paths`);
+/// the rest discover their items at scan time (`source`) — project build output, Docker's
+/// reclaimable data, unavailable simulators — so Quick Clean covers everything a developer's
+/// machine accumulates, not only global caches.
 struct CleanupOption: Identifiable, Hashable, Sendable {
     let id: String
     let name: String
@@ -16,382 +20,106 @@ struct CleanupOption: Identifiable, Hashable, Sendable {
     /// Clean run before any scan, or a manual URL delete). `.junkFiles` is the catch-all for
     /// options that don't have a dedicated finding kind.
     let storageKind: StorageFindingKind
+    /// Where the option's items come from. `.paths` (the default) offers each existing entry of
+    /// `paths` as one item.
+    let source: Source
+
+    init(
+        id: String,
+        name: String,
+        description: String,
+        icon: String,
+        iconColor: String,
+        domain: StorageDomain,
+        safety: CleanupSafety,
+        paths: [String],
+        isSafeByDefault: Bool,
+        category: Category,
+        storageKind: StorageFindingKind,
+        source: Source = .paths
+    ) {
+        self.id = id
+        self.name = name
+        self.description = description
+        self.icon = icon
+        self.iconColor = iconColor
+        self.domain = domain
+        self.safety = safety
+        self.paths = paths
+        self.isSafeByDefault = isSafeByDefault
+        self.category = category
+        self.storageKind = storageKind
+        self.source = source
+    }
 
     enum Category: String, CaseIterable, Sendable {
         case developerTools = "Developer Tools"
+        case projects = "Projects"
         case caches = "Caches"
         case system = "System"
         case emulators = "Emulators"
-    }
-}
 
-enum CleanupOptionsRegistry {
-    static let allOptions: [CleanupOption] = [
-        // Developer Tools
-        CleanupOption(
-            id: "xcode-derived",
-            name: "Xcode DerivedData & Caches",
-            description: "Build intermediates, index data, SwiftUI preview simulators, and documentation caches",
-            icon: "hammer.fill",
-            iconColor: "blue",
-            domain: .appleDevelopment,
-            safety: .safe,
-            paths: ["~/Library/Developer/Xcode/DerivedData"] + DependencyPaths.Apple.regenerableCaches.map(\.path),
-            isSafeByDefault: true,
-            category: .developerTools,
-            storageKind: .xcodeArtifacts
-        ),
-        CleanupOption(
-            id: "xcode-archives",
-            name: "Xcode Archives",
-            description: "Xcode archive bundles (.xcarchive), including the dSYMs needed to "
-                + "symbolicate crashes from shipped builds",
-            icon: "archivebox.fill",
-            iconColor: "blue",
-            domain: .appleDevelopment,
-            safety: .review,
-            paths: ["~/Library/Developer/Xcode/Archives"],
-            isSafeByDefault: false,
-            category: .developerTools,
-            storageKind: .xcodeArtifacts
-        ),
-        CleanupOption(
-            id: "swiftpm-checkouts",
-            name: "SwiftPM Checkouts",
-            description: "Swift Package Manager downloaded source checkouts",
-            icon: "chevron.left.forwardslash.chevron.right",
-            iconColor: "orange",
-            domain: .appleDevelopment,
-            safety: .safe,
-            paths: ["~/Library/Caches/org.swift.swiftpm"],
-            isSafeByDefault: true,
-            category: .developerTools,
-            storageKind: .xcodeArtifacts
-        ),
-        CleanupOption(
-            id: "node-modules",
-            name: "npm, pnpm, Yarn & Bun Caches",
-            description: "Package download caches; projects re-download what they need on the next install",
-            icon: "globe",
-            iconColor: "green",
-            domain: .webDevelopment,
-            safety: .safe,
-            paths: [
-                "~/.npm",
-                "~/Library/pnpm/store",
-                "~/Library/Caches/pnpm",
-                "~/.local/share/pnpm/store",
-                "~/.pnpm-store",
-                "~/.cache/yarn",
-                "~/.yarn/berry/cache",
-                "~/.yarn/berry/metadata",
-                "~/.bun/install/cache"
-            ],
-            isSafeByDefault: true,
-            category: .developerTools,
-            storageKind: .nodeDependencies
-        ),
-        CleanupOption(
-            id: "gradle-cache",
-            name: "Gradle Caches",
-            description: "Gradle build caches and downloaded wrapper distributions",
-            icon: "chevron.left.forwardslash.chevron.right",
-            iconColor: "indigo",
-            domain: .mobileDevelopment,
-            safety: .safe,
-            paths: DependencyPaths.Gradle.cacheDirStrings.filter { !$0.hasSuffix("/.m2/repository") },
-            isSafeByDefault: true,
-            category: .developerTools,
-            storageKind: .gradleDependencies
-        ),
-        CleanupOption(
-            id: "maven-repository",
-            name: "Maven Local Repository",
-            description: "Downloaded Maven dependencies, plus anything you `mvn install`-ed locally",
-            icon: "chevron.left.forwardslash.chevron.right",
-            iconColor: "indigo",
-            domain: .mobileDevelopment,
-            safety: .review,
-            paths: ["~/.m2/repository"],
-            isSafeByDefault: false,
-            category: .developerTools,
-            storageKind: .gradleDependencies
-        ),
-        CleanupOption(
-            id: "flutter-cache",
-            name: "Flutter Cache",
-            description: "Flutter tool cache and downloaded pub packages",
-            icon: "wind",
-            iconColor: "cyan",
-            domain: .mobileDevelopment,
-            safety: .safe,
-            paths: ["~/.pub-cache/hosted", "~/.pub-cache/git", "~/Library/Caches/flutter"],
-            isSafeByDefault: true,
-            category: .developerTools,
-            storageKind: .flutterArtifacts
-        ),
-        CleanupOption(
-            id: "cargo-cache",
-            name: "Cargo Cache",
-            description: "Rust package registry and build artifacts",
-            icon: "chevron.left.forwardslash.chevron.right",
-            iconColor: "orange",
-            domain: .otherCaches,
-            safety: .safe,
-            paths: ["~/.cargo/registry", "~/.cargo/git/db", "~/.cargo/git/checkouts"],
-            isSafeByDefault: true,
-            category: .developerTools,
-            storageKind: .rustDependencies
-        ),
-        CleanupOption(
-            id: "pip-cache",
-            name: "Python Cache",
-            description: "pip, Poetry, conda, uv, and virtual environment caches",
-            icon: "chevron.left.forwardslash.chevron.right",
-            iconColor: "yellow",
-            domain: .otherCaches,
-            safety: .safe,
-            paths: [
-                "~/Library/Caches/pip",
-                "~/Library/Caches/pypoetry",
-                "~/Library/Caches/uv",
-                "~/.cache/pip",
-                "~/.cache/uv"
-            ],
-            isSafeByDefault: true,
-            category: .developerTools,
-            storageKind: .pythonDependencies
-        ),
-        CleanupOption(
-            id: "composer-cache",
-            name: "Composer Cache",
-            description: "PHP Composer downloaded packages and cache",
-            icon: "chevron.left.forwardslash.chevron.right",
-            iconColor: "purple",
-            domain: .otherCaches,
-            safety: .safe,
-            paths: [
-                "~/Library/Caches/composer",
-                "~/.composer/cache"
-            ],
-            isSafeByDefault: true,
-            category: .developerTools,
-            storageKind: .phpDependencies
-        ),
-        CleanupOption(
-            id: "ruby-cache",
-            name: "Ruby Cache",
-            description: "RubyGems cache, Bundler packages, and version manager data",
-            icon: "chevron.left.forwardslash.chevron.right",
-            iconColor: "red",
-            domain: .otherCaches,
-            safety: .safe,
-            paths: [
-                "~/Library/Caches/gems",
-                "~/.gem/cache"
-            ],
-            isSafeByDefault: true,
-            category: .developerTools,
-            storageKind: .rubyDependencies
-        ),
-        CleanupOption(
-            id: "nuget-cache",
-            name: ".NET NuGet Cache",
-            description: "NuGet downloaded packages and HTTP cache",
-            icon: "chevron.left.forwardslash.chevron.right",
-            iconColor: "purple",
-            domain: .otherCaches,
-            safety: .safe,
-            paths: [
-                "~/.nuget/packages",
-                "~/Library/Caches/NuGet"
-            ],
-            isSafeByDefault: true,
-            category: .developerTools,
-            storageKind: .dotnetDependencies
-        ),
-        CleanupOption(
-            id: "go-cache",
-            name: "Go Module Cache",
-            description: "Go downloaded modules and packages",
-            icon: "chevron.left.forwardslash.chevron.right",
-            iconColor: "cyan",
-            domain: .otherCaches,
-            safety: .safe,
-            paths: ["~/go/pkg/mod"],
-            isSafeByDefault: true,
-            category: .developerTools,
-            storageKind: .goDependencies
-        ),
-        CleanupOption(
-            id: "homebrew-cache",
-            name: "Homebrew Cache",
-            description: "Homebrew downloaded formulae and cask packages",
-            icon: "wineglass.fill",
-            iconColor: "yellow",
-            domain: .cliTooling,
-            safety: .safe,
-            paths: ["~/Library/Caches/Homebrew"],
-            isSafeByDefault: true,
-            category: .developerTools,
-            storageKind: .junkFiles
-        ),
-
-        CleanupOption(
-            id: "dev-tool-caches",
-            name: "Tool & Editor Caches",
-            description: "Playwright, Firebase, CocoaPods, Go build, JetBrains, and editor / dev app caches",
-            icon: "wrench.and.screwdriver.fill",
-            iconColor: "teal",
-            domain: .otherCaches,
-            safety: .safe,
-            paths: DeveloperToolCaches.paths.map(\.path),
-            isSafeByDefault: true,
-            category: .developerTools,
-            storageKind: .developerToolCaches
-        ),
-
-        // Caches
-        CleanupOption(
-            id: "browser-cache",
-            name: "Browser Caches",
-            description: "Safari, Chrome, Edge, Firefox, Arc, Brave, and Chromium caches",
-            icon: "safari.fill",
-            iconColor: "teal",
-            domain: .browserData,
-            safety: .safe,
-            paths: DependencyPaths.Browser.cacheDirStrings,
-            isSafeByDefault: true,
-            category: .caches,
-            storageKind: .browserCaches
-        ),
-        CleanupOption(
-            id: "system-logs",
-            name: "System Logs",
-            description: "Crash reports and diagnostic logs",
-            icon: "doc.text.fill",
-            iconColor: "orange",
-            domain: .otherCaches,
-            safety: .review,
-            paths: [
-                "~/Library/Logs/DiagnosticReports",
-                "~/Library/Logs/CrashReporter"
-            ],
-            isSafeByDefault: false,
-            category: .caches,
-            storageKind: .junkFiles
-        ),
-        CleanupOption(
-            id: "ai-model-cache",
-            name: "AI Model Cache",
-            description: "Ollama, HuggingFace, LM Studio downloaded models",
-            icon: "sparkles",
-            iconColor: "violet",
-            domain: .artificialIntelligence,
-            safety: .review,
-            paths: DependencyPaths.ArtificialIntelligence.cacheDirs.map(\.path),
-            isSafeByDefault: false,
-            category: .caches,
-            storageKind: .aiModelCaches
-        ),
-
-        // System
-        CleanupOption(
-            id: "trash",
-            name: "Trash",
-            description: "Files already in Trash still occupying disk space",
-            icon: "trash.fill",
-            iconColor: "gray",
-            domain: .trash,
-            safety: .review,
-            paths: ["~/.Trash"],
-            isSafeByDefault: false,
-            category: .system,
-            storageKind: .trash
-        ),
-        CleanupOption(
-            id: "tmp-files",
-            name: "Temporary Files",
-            description: "Stale crash handler caches and diagnostic temporary files",
-            icon: "doc.badge.clock.fill",
-            iconColor: "orange",
-            domain: .otherCaches,
-            safety: .safe,
-            paths: [
-                "~/Library/Caches/crashpad_handler",
-                "~/Library/Caches/chrome_crashpad_handler",
-                "~/Library/Caches/com.crashlytics.data"
-            ],
-            isSafeByDefault: true,
-            category: .system,
-            storageKind: .junkFiles
-        ),
-
-        // Emulators
-        CleanupOption(
-            id: "ios-device-support",
-            name: "iOS Device Support",
-            description: "Debug-symbol packs for symbolication when attaching a real iOS device",
-            icon: "ladybug.fill",
-            iconColor: "violet",
-            domain: .appleDevelopment,
-            safety: .safe,
-            paths: [
-                "~/Library/Developer/Xcode/iOS DeviceSupport",
-                "~/Library/Developer/Xcode/tvOS DeviceSupport",
-                "~/Library/Developer/Xcode/watchOS DeviceSupport",
-                "~/Library/Developer/Xcode/visionOS DeviceSupport"
-            ],
-            isSafeByDefault: true,
-            category: .emulators,
-            storageKind: .iosDeviceSupport
-        )
-    ]
-
-    static var safeByDefaultIDs: Set<String> {
-        Set(allOptions.filter(\.isSafeByDefault).map(\.id))
-    }
-
-    static func options(for category: CleanupOption.Category) -> [CleanupOption] {
-        allOptions.filter { $0.category == category }
-    }
-
-    static func option(byID id: String) -> CleanupOption? {
-        allOptions.first { $0.id == id }
-    }
-
-    static var categories: [CleanupOption.Category] {
-        CleanupOption.Category.allCases.filter { category in
-            allOptions.contains { $0.category == category }
-        }
-    }
-
-    /// Resolves the canonical `StorageFindingKind` for `url` by finding the
-    /// first registered `CleanupOption` whose `paths` entry is a parent of
-    /// (or equal to) the URL. Used to attribute Quick Clean cleanups — and
-    /// any URL-based delete that runs without a matching dashboard finding
-    /// — to the correct audit kind. Returns `nil` when no option claims the
-    /// path; callers decide whether to fall back to `.junkFiles` or skip.
-    static func storageKind(forURL url: URL) -> StorageFindingKind? {
-        let standardized = url.standardizedFileURL.path
-        for option in allOptions {
-            for path in option.paths {
-                let expanded = UserHomeDirectory.expandingTilde(in: path)
-                guard !expanded.isEmpty else { continue }
-                if standardized == expanded || standardized.hasPrefix(expanded + "/") {
-                    return option.storageKind
-                }
+        var symbolName: String {
+            switch self {
+            case .developerTools: "chevron.left.forwardslash.chevron.right"
+            case .projects: "folder.fill.badge.gearshape"
+            case .caches: "archivebox.fill"
+            case .system: "gearshape.fill"
+            case .emulators: "apps.iphone"
             }
         }
-        return nil
+
+        var tint: Color {
+            switch self {
+            case .developerTools: AppTheme.accent
+            case .projects: AppTheme.indigo
+            case .caches: AppTheme.orange
+            case .system: .secondary
+            case .emulators: AppTheme.mint
+            }
+        }
+    }
+
+    /// How an option finds what to clean.
+    enum Source: Hashable, Sendable {
+        /// Each existing entry of `paths` is one item.
+        case paths
+        /// Model stores discovered inside `paths` (never the app data around them).
+        case aiModelStores
+        /// `paths`, plus Android Studio's versioned cache folders and the quick-boot snapshots of
+        /// emulators that are not running.
+        case androidStudio
+        /// Dependency and build folders of projects untouched for the inactivity threshold.
+        case inactiveProjects(ProjectArtifactGroup)
+        /// Docker build cache and dangling images, reclaimed through the Docker CLI.
+        case docker
+        /// Simulator devices whose runtime is no longer installed, deleted with `simctl`.
+        case unavailableSimulators
+    }
+
+    /// Splits inactive-project folders by how safely they come back.
+    enum ProjectArtifactGroup: Hashable, Sendable {
+        /// Dependencies and build output the project's own tool recreates exactly
+        /// (`RegenerableContentPolicy`): deleted so the space is freed now.
+        case regenerable
+        /// Virtual environments, `dist` folders, and unpinned vendor trees: they can usually be
+        /// rebuilt, but not guaranteed identically, so they move to the Trash.
+        case restorable
     }
 }
 
 extension CleanupOption {
+    /// The option's tint in cleanup lists: its domain color, falling back to its palette color
+    /// for domains without one.
     var resolvedTint: Color {
         let domainColor = AppTheme.color(for: domain)
         guard domainColor == .secondary else { return domainColor }
-        return Self.tintPalette[iconColor, default: .secondary]
+        return paletteTint
+    }
+
+    /// The option's own palette color, used by the Settings list.
+    var paletteTint: Color {
+        Self.tintPalette[iconColor, default: .secondary]
     }
 
     private static let tintPalette: [String: Color] = [

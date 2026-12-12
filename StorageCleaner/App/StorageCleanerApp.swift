@@ -36,6 +36,7 @@ struct StorageCleanerApp: App {
                 cleanupService: container.cleanupService,
                 dockerService: container.dockerService,
                 emulatorService: container.emulatorService,
+                quickCleanSources: container.quickCleanSources,
                 diskSpaceReader: container.diskSpaceReader,
                 historyStore: historyStore,
                 subscriptionController: controller

@@ -53,6 +53,8 @@ struct QuickCleanCategoryCard: View {
             }
             .toggleStyle(.checkbox)
             .accessibilityLabel("Select all in \(category.name)")
+            .accessibilityValue(selectionStateDescription)
+            .help(isFullySelected ? "Deselect every item in \(category.name)" : "Select every item in \(category.name)")
 
             Button(action: onToggleExpansion) {
                 HStack(spacing: 12) {
@@ -73,10 +75,12 @@ struct QuickCleanCategoryCard: View {
                                 .lineLimit(1)
                             StatusBadge(safety: category.safety)
                         }
-                        Text(itemSummary)
+                        // The right column already shows size and count; say what the category is.
+                        Text(category.summary)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                            .truncationMode(.tail)
                     }
 
                     Spacer(minLength: 8)
@@ -104,6 +108,7 @@ struct QuickCleanCategoryCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .help(category.summary)
             .accessibilityLabel(
                 isExpanded
                     ? "Collapse \(category.name), \(itemSummary)"
@@ -113,6 +118,11 @@ struct QuickCleanCategoryCard: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+    }
+
+    private var selectionStateDescription: String {
+        if isFullySelected { return "All selected" }
+        return isPartiallySelected ? "Partially selected" : "None selected"
     }
 
     private var itemSummary: String {

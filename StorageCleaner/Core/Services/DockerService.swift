@@ -122,6 +122,11 @@ struct DockerService: Sendable {
         await runDockerAction(arguments: ["builder", "prune", "--force"], success: "Builder cache pruned.")
     }
 
+    /// Removes dangling (untagged) images that no container uses. Tagged images stay.
+    func pruneDanglingImages() async -> DockerActionResult {
+        await runDockerAction(arguments: ["image", "prune", "--force"], success: "Dangling images pruned.")
+    }
+
     private func runDockerAction(arguments: [String], success: String) async -> DockerActionResult {
         guard let docker = locateDocker() else {
             return DockerActionResult(succeeded: false, message: "Docker CLI was not found.")

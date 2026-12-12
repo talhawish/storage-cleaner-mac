@@ -30,9 +30,24 @@ final class QuickCleanScanTests: XCTestCase {
         )
     }
 
-    func testItemIDIsURL() {
+    func testFileItemIDIsItsFileTarget() {
         let item = makeItem(name: "a", bytes: 100)
-        XCTAssertEqual(item.id, item.url)
+        XCTAssertEqual(item.id, .file(URL(fileURLWithPath: "/tmp/a")))
+        XCTAssertEqual(item.url, URL(fileURLWithPath: "/tmp/a"))
+        XCTAssertEqual(item.title, "a")
+        XCTAssertEqual(item.detail, "/tmp/a")
+    }
+
+    func testActionItemHasNoURLAndDescribesItsEffect() {
+        let item = QuickCleanItem(
+            target: .action(.dockerBuildCache),
+            bytes: 10,
+            title: "Build cache",
+            detail: QuickCleanAction.dockerBuildCache.effectDescription
+        )
+        XCTAssertNil(item.url)
+        XCTAssertEqual(item.target.action, .dockerBuildCache)
+        XCTAssertTrue(item.detail.contains("Docker"))
     }
 
     func testCategoryAggregatesBytesAndItemCount() {
@@ -64,7 +79,7 @@ final class QuickCleanScanTests: XCTestCase {
         let firstCategory = makeCategory(id: "a", bytes: [10, 20])
         let secondCategory = makeCategory(id: "b", bytes: [30])
         let scan = QuickCleanScan(categories: [firstCategory, secondCategory])
-        let selection = Set(scan.allItems.map(\.url))
+        let selection = Set(scan.allItems.map(\.target))
         XCTAssertEqual(scan.selectedBytes(in: selection), 60)
         XCTAssertEqual(scan.selectedItems(in: selection).count, 3)
     }
@@ -77,13 +92,13 @@ final class QuickCleanScanTests: XCTestCase {
 
     func testCategoryFullySelectedChecksAllItems() {
         let category = makeCategory(id: "a", bytes: [10, 20])
-        let selection = Set(category.items.map(\.url))
-        XCTAssertTrue(category.items.allSatisfy { selection.contains($0.url) })
+        let selection = Set(category.items.map(\.target))
+        XCTAssertTrue(category.items.allSatisfy { selection.contains($0.target) })
     }
 
     func testCategorySelectedItemsFiltersBySelection() {
         let category = makeCategory(id: "a", bytes: [10, 20, 30])
-        let onlyFirst = Set([category.items[0].url])
+        let onlyFirst = Set([category.items[0].target])
         XCTAssertEqual(category.selectedItems(in: onlyFirst).count, 1)
     }
 
@@ -123,10 +138,10 @@ final class QuickCleanScanTests: XCTestCase {
     /// `cleanedCategories(in:)` must report the *reclaimed* bytes — not the
     /// scanned bytes — so a partially-failed cleanup (e.g. one of three
     /// browser cache roots throws on trash) shows the real outcome.
-    func testCleanedCategoriesReportsReclaimedBytesNotScannedBytes() {
+    func testCleanedCategoriesReportsReclaimedBytesNotScannedBytes() throws {
         let category = makeCategory(id: "browser-cache", bytes: [100, 200, 300])
         let scan = QuickCleanScan(categories: [category])
-        let deletedURL = category.items[1].url
+        let deletedURL = try XCTUnwrap(category.items[1].url)
         let result = CleanupResult(
             deletedURLs: [deletedURL],
             deletedItems: [DeletedItem(originalURL: deletedURL, bytesReclaimed: 250)],
@@ -134,7 +149,7 @@ final class QuickCleanScanTests: XCTestCase {
             totalBytesReclaimed: 250
         )
 
-        let cleaned = scan.cleanedCategories(in: result)
+        let cleaned = scan.cleanedCategories(in: QuickCleanOutcome(files: result, actions: []))
 
         XCTAssertEqual(cleaned.count, 1)
         XCTAssertEqual(cleaned.first?.reclaimedBytes, 250, "must reflect actual reclaimed bytes, not scanned (500)")
@@ -145,10 +160,10 @@ final class QuickCleanScanTests: XCTestCase {
     /// Categories with zero successful deletes must drop out of the breakdown.
     /// The original implementation kept the category and reported scanned
     /// bytes even when the Trash move failed for every item in it.
-    func testCleanedCategoriesDropsCategoriesWithOnlyFailures() {
+    func testCleanedCategoriesDropsCategoriesWithOnlyFailures() throws {
         let category = makeCategory(id: "browser-cache", bytes: [100])
         let scan = QuickCleanScan(categories: [category])
-        let failedURL = category.items[0].url
+        let failedURL = try XCTUnwrap(category.items[0].url)
         let result = CleanupResult(
             deletedURLs: [],
             deletedItems: [],
@@ -156,17 +171,17 @@ final class QuickCleanScanTests: XCTestCase {
             totalBytesReclaimed: 0
         )
 
-        XCTAssertTrue(scan.cleanedCategories(in: result).isEmpty)
+        XCTAssertTrue(scan.cleanedCategories(in: QuickCleanOutcome(files: result, actions: [])).isEmpty)
     }
 
     /// A category is included only if at least one of its items was
     /// successfully cleaned; failed items inside an otherwise-successful
     /// category are filtered out so the breakdown matches the real outcome.
-    func testCleanedCategoriesExcludesFailedItemsButKeepsSuccessfulOnes() {
+    func testCleanedCategoriesExcludesFailedItemsButKeepsSuccessfulOnes() throws {
         let category = makeCategory(id: "browser-cache", bytes: [100, 200, 300])
         let scan = QuickCleanScan(categories: [category])
-        let succeededURL = category.items[0].url
-        let failedURL = category.items[2].url
+        let succeededURL = try XCTUnwrap(category.items[0].url)
+        let failedURL = try XCTUnwrap(category.items[2].url)
         let result = CleanupResult(
             deletedURLs: [succeededURL],
             deletedItems: [DeletedItem(originalURL: succeededURL, bytesReclaimed: 100)],
@@ -174,9 +189,71 @@ final class QuickCleanScanTests: XCTestCase {
             totalBytesReclaimed: 100
         )
 
-        let cleaned = scan.cleanedCategories(in: result)
+        let cleaned = scan.cleanedCategories(in: QuickCleanOutcome(files: result, actions: []))
         XCTAssertEqual(cleaned.count, 1)
         XCTAssertEqual(cleaned.first?.reclaimedBytes, 100)
         XCTAssertEqual(cleaned.first?.reclaimedItems.map(\.url), [succeededURL])
+    }
+
+    /// Tool actions report their estimate when they succeed and drop out when they fail, so the
+    /// success breakdown includes Docker and simulator space alongside files.
+    func testCleanedCategoriesIncludeSucceededActionsOnly() {
+        let buildCache = QuickCleanItem(
+            target: .action(.dockerBuildCache),
+            bytes: 500,
+            title: "Build cache",
+            detail: ""
+        )
+        let dangling = QuickCleanItem(target: .action(.dockerDanglingImages), bytes: 300, title: "Dangling", detail: "")
+        let category = QuickCleanCategory(
+            id: "docker-reclaimable",
+            name: "Docker",
+            summary: "",
+            icon: "shippingbox.fill",
+            tint: .accentColor,
+            domain: .containers,
+            safety: .safe,
+            items: [buildCache, dangling]
+        )
+        let outcome = QuickCleanOutcome(files: .empty, actions: [
+            QuickCleanActionOutcome(action: .dockerBuildCache, reclaimedBytes: 500, failureMessage: nil),
+            QuickCleanActionOutcome(action: .dockerDanglingImages, reclaimedBytes: 0, failureMessage: "daemon stopped")
+        ])
+
+        let cleaned = QuickCleanScan(categories: [category]).cleanedCategories(in: outcome)
+
+        XCTAssertEqual(cleaned.first?.reclaimedBytes, 500)
+        XCTAssertEqual(cleaned.first?.reclaimedItems.map(\.target), [.action(.dockerBuildCache)])
+        XCTAssertEqual(outcome.cleanedCount, 1)
+        XCTAssertEqual(outcome.failedCount, 1)
+        XCTAssertEqual(outcome.freedBytes, 500)
+        XCTAssertEqual(outcome.failureMessages, ["daemon stopped"])
+    }
+
+    func testOutcomeSplitsFreedAndTrashedFileBytes() {
+        let cache = URL(fileURLWithPath: "/tmp/cache")
+        let venv = URL(fileURLWithPath: "/tmp/venv")
+        let outcome = QuickCleanOutcome(
+            files: CleanupResult(
+                deletedURLs: [cache, venv],
+                deletedItems: [
+                    DeletedItem(originalURL: cache, bytesReclaimed: 100, method: .deletePermanently),
+                    DeletedItem(originalURL: venv, bytesReclaimed: 40, method: .moveToTrash)
+                ],
+                failedURLs: [],
+                totalBytesReclaimed: 140
+            ),
+            actions: [QuickCleanActionOutcome(action: .dockerBuildCache, reclaimedBytes: 60, failureMessage: nil)]
+        )
+
+        XCTAssertEqual(outcome.freedBytes, 160)
+        XCTAssertEqual(outcome.freedCount, 2)
+        XCTAssertEqual(outcome.trashedBytes, 40)
+        XCTAssertEqual(outcome.trashedCount, 1)
+        XCTAssertEqual(
+            QuickCleanSummaryFormatter.summary(for: outcome),
+            "Freed \(StorageFormatting.bytes(160)) · Moved \(StorageFormatting.bytes(40)) to Trash"
+        )
+        XCTAssertEqual(QuickCleanSummaryFormatter.summary(for: .empty), "Nothing was removed")
     }
 }

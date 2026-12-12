@@ -18,6 +18,8 @@ final class DashboardViewModel {
     let cliRemovalService: CLIRemovalService
     let dockerService: DockerService
     let emulatorService: any EmulatorsServicing
+    /// Live inventories behind Quick Clean's dynamic categories (projects, Docker, simulators).
+    let quickCleanSources: QuickCleanSources
     let historyStore: (any ScanHistoryStore)?
     /// Owns the app's current Pro/Free entitlement. Optional so existing
     /// unit tests that don't care about subscriptions can still construct
@@ -84,6 +86,7 @@ final class DashboardViewModel {
         cliRemovalService: CLIRemovalService = .live,
         dockerService: DockerService = .live,
         emulatorService: any EmulatorsServicing = EmulatorManagementService.live,
+        quickCleanSources: QuickCleanSources? = nil,
         diskSpaceReader: any DiskSpaceReading = LiveDiskSpaceService.shared,
         historyStore: (any ScanHistoryStore)? = nil,
         subscriptionController: SubscriptionController? = nil
@@ -94,6 +97,7 @@ final class DashboardViewModel {
         self.cliRemovalService = cliRemovalService
         self.dockerService = dockerService
         self.emulatorService = emulatorService
+        self.quickCleanSources = quickCleanSources ?? .live(docker: dockerService, emulators: emulatorService)
         self.diskSpaceReader = diskSpaceReader
         self.historyStore = historyStore
         self.subscriptionController = subscriptionController

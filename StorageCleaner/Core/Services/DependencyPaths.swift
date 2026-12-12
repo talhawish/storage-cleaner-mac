@@ -37,6 +37,19 @@ enum DependencyPaths {
             home(".pyenv/versions"),
             home(".local/share/virtualenvs")
         ]
+
+        /// Download caches only. Poetry keeps project virtualenvs inside its cache folder, so
+        /// only its package `cache` and wheel `artifacts` are listed — environments stay.
+        static let downloadCaches: [URL] = [
+            home("Library/Caches/pip"),
+            home("Library/Caches/pypoetry/cache"),
+            home("Library/Caches/pypoetry/artifacts"),
+            home("Library/Caches/pipenv"),
+            home("Library/Caches/uv"),
+            home("Library/Caches/hatch"),
+            home(".cache/pip"),
+            home(".cache/uv")
+        ]
     }
 
     // MARK: - Rust
@@ -70,22 +83,34 @@ enum DependencyPaths {
     // MARK: - Ruby
 
     enum Ruby {
-        static let cacheDirs: [URL] = [
-            home("Library/Caches/gems"),
-            home(".gem/cache"),
+        static let cacheDirs: [URL] = downloadCaches + [
             home(".rbenv/versions"),
             home(".rvm/gems"),
             home(".rvm/rubies")
+        ]
+
+        /// Downloaded gem packages and Bundler's index cache; installed gems stay.
+        static let downloadCaches: [URL] = [
+            home("Library/Caches/gems"),
+            home(".gem/cache"),
+            home(".gem/specs"),
+            home(".bundle/cache")
         ]
     }
 
     // MARK: - .NET (NuGet)
 
     enum DotNet {
-        static let cacheDirs: [URL] = [
+        static let cacheDirs: [URL] = downloadCaches + [home(".dotnet/tools")]
+
+        /// NuGet's global packages folder and its HTTP / plugin caches; restored on the next
+        /// `dotnet restore`.
+        static let downloadCaches: [URL] = [
             home(".nuget/packages"),
-            home(".dotnet/tools"),
-            home("Library/Caches/NuGet")
+            home("Library/Caches/NuGet"),
+            home(".local/share/NuGet/v3-cache"),
+            home(".local/share/NuGet/http-cache"),
+            home(".local/share/NuGet/plugins-cache")
         ]
     }
 
@@ -104,20 +129,25 @@ enum DependencyPaths {
             let gradleCaches = uniqueGradleHomes.flatMap { gradleHome in
                 [
                     gradleHome.appending(path: "caches", directoryHint: .isDirectory),
-                    gradleHome.appending(path: "wrapper/dists", directoryHint: .isDirectory)
+                    gradleHome.appending(path: "wrapper/dists", directoryHint: .isDirectory),
+                    // Daemon registries and logs; a new daemon recreates them.
+                    gradleHome.appending(path: "daemon", directoryHint: .isDirectory)
                 ]
             }
-            return gradleCaches + [home(".m2/repository")]
+            return gradleCaches + jvmToolCaches + [home(".m2/repository")]
         }
+
+        /// Kotlin/Native toolchain downloads and the Ivy cache used by sbt and Ant; every build
+        /// re-downloads what it needs.
+        static let jvmToolCaches: [URL] = [
+            home(".konan/cache"),
+            home(".konan/dependencies"),
+            home(".ivy2/cache")
+        ]
 
         /// Tilde-prefixed equivalents for cleanup options, keeping the scan and cleanup roots in sync.
         static var cacheDirStrings: [String] {
-            let homePath = UserHomeDirectory.path
-            return cacheDirs.map { url in
-                let path = url.standardizedFileURL.path
-                guard path.hasPrefix(homePath + "/") else { return path }
-                return "~/" + String(path.dropFirst(homePath.count + 1))
-            }
+            DependencyPaths.tildePaths(cacheDirs)
         }
     }
 
@@ -236,13 +266,10 @@ enum DependencyPaths {
         /// Android Studio writes versioned cache folders (`AndroidStudio2024.3`, `AndroidStudio2025.1`, …)
         /// inside `~/Library/Caches/Google`. Discover them dynamically and fall back to the base name.
         static func studioCacheDirs(in googleCachesRoot: URL, fileManager: FileManager = .default) -> [URL] {
-            let discovered = (try? fileManager.contentsOfDirectory(
-                at: googleCachesRoot,
-                includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles]
-            ))?
-                .filter { $0.lastPathComponent.hasPrefix("AndroidStudio") }
-                .sorted { $0.lastPathComponent < $1.lastPathComponent } ?? []
+            let discovered = AndroidStudioCacheDiscovery.studioCacheFolders(
+                in: googleCachesRoot,
+                fileManager: fileManager
+            )
             return discovered.isEmpty
                 ? [googleCachesRoot.appending(path: "AndroidStudio", directoryHint: .isDirectory)]
                 : discovered
@@ -339,14 +366,7 @@ enum DependencyPaths {
         /// locations: the dashboard scanner consumes `cacheDirs`, the Quick
         /// Clean registry consumes `cacheDirStrings`, and both stay in lockstep
         /// by construction.
-        static let cacheDirStrings: [String] = cacheDirs.map { url in
-            let homePath = UserHomeDirectory.path
-            let path = url.standardizedFileURL.path
-            if path.hasPrefix(homePath + "/") {
-                return "~/" + String(path.dropFirst(homePath.count + 1))
-            }
-            return path
-        }
+        static let cacheDirStrings: [String] = DependencyPaths.tildePaths(cacheDirs)
     }
 
     // MARK: - Media Roots
@@ -493,5 +513,18 @@ enum DependencyPaths {
         static let savedApplicationState = SystemJunkPaths.savedApplicationState
         static let diagnosticReports = SystemJunkPaths.diagnosticReports
         static let crashReporter = SystemJunkPaths.crashReporter
+    }
+}
+
+extension DependencyPaths {
+    /// `urls` as `~`-prefixed strings for `CleanupOption.paths` (which `QuickCleanScanner`
+    /// tilde-expands at scan time), so scanners and Quick Clean share one list of locations.
+    static func tildePaths(_ urls: [URL]) -> [String] {
+        let homePath = UserHomeDirectory.path
+        return urls.map { url in
+            let path = url.standardizedFileURL.path
+            guard path.hasPrefix(homePath + "/") else { return path }
+            return "~/" + String(path.dropFirst(homePath.count + 1))
+        }
     }
 }

@@ -36,6 +36,9 @@ enum RegenerableContentPolicy {
         if unambiguousArtifactNames.contains(name) {
             return true
         }
+        if AndroidStudioCacheDiscovery.isEmulatorSnapshotFolder(standardized) {
+            return true
+        }
         guard let artifact = projectArtifacts[name] else { return false }
         return hasManifest(artifact, in: standardized.deletingLastPathComponent(), fileManager: fileManager)
     }
@@ -61,12 +64,13 @@ enum RegenerableContentPolicy {
             DependencyPaths.home(".cargo/git"),
             DependencyPaths.home("go/pkg/mod"),
             DependencyPaths.home(".composer/cache"),
-            DependencyPaths.home(".nuget/packages"),
             // Only downloaded packages: `.pub-cache/bin` and `global_packages` hold global
             // activations the user installed on purpose.
             DependencyPaths.home(".pub-cache/hosted"),
             DependencyPaths.home(".pub-cache/git")
         ] + apple.deviceSupportRoots + gradleCaches + apple.regenerableCaches + DeveloperToolCaches.paths
+            + DependencyPaths.Python.downloadCaches + DependencyPaths.Ruby.downloadCaches
+            + DependencyPaths.DotNet.downloadCaches
         // Device Support folders are recreated by Xcode the next time a device connects, so the
         // roots themselves may go too; `~/Library/Caches` itself must stay.
         let childOnlyRoots: [URL] = [SystemJunkPaths.caches]
@@ -82,7 +86,7 @@ enum RegenerableContentPolicy {
 
     /// Bytecode and tool caches whose names are not used for anything else.
     private static let unambiguousArtifactNames: Set<String> = [
-        "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"
+        "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox"
     ]
 
     private static let gradleManifests: Set<String> = [
@@ -97,6 +101,10 @@ enum RegenerableContentPolicy {
         ".svelte-kit": ProjectArtifact(manifests: ["package.json"]),
         ".parcel-cache": ProjectArtifact(manifests: ["package.json"]),
         ".vite": ProjectArtifact(manifests: ["package.json"]),
+        ".output": ProjectArtifact(manifests: ["package.json"]),
+        ".quasar": ProjectArtifact(manifests: ["package.json"]),
+        ".expo": ProjectArtifact(manifests: ["package.json"]),
+        ".metro-cache": ProjectArtifact(manifests: ["package.json"]),
         "Pods": ProjectArtifact(manifests: ["Podfile"]),
         ".build": ProjectArtifact(manifests: ["Package.swift"]),
         "target": ProjectArtifact(manifests: ["Cargo.toml", "pom.xml"]),

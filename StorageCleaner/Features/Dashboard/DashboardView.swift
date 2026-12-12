@@ -71,18 +71,17 @@ struct DashboardView: View {
         }
         .sheet(isPresented: $showQuickClean) {
             QuickCleanView(
-                viewModel: QuickCleanViewModel.make(
-                    permissionHandler: viewModel.permissionHandler,
-                    onClean: { urls in
-                        // Quick Clean reports the outcome in its own success view,
-                        // so the app-wide failure sheet and notice stay suppressed.
-                        await viewModel.deleteFiles(urls, surfacingFailure: false, announcingSuccess: false)
-                    },
+                viewModel: QuickCleanViewModel(
+                    scanner: QuickCleanScanner(
+                        permissionHandler: viewModel.permissionHandler,
+                        sources: viewModel.quickCleanSources
+                    ),
+                    onClean: { request in await viewModel.quickClean(request) },
                     volumeProvider: {
-                        viewModel.refreshVolumeSnapshot()
-                        return viewModel.volumeSnapshot.isAvailable
-                            ? viewModel.volumeSnapshot.freeBytes
-                            : nil
+                        // Await the fresh reading: the cached snapshot would still show the
+                        // free space from before the cleanup.
+                        let snapshot = await viewModel.refreshVolumeSnapshotAsync()
+                        return snapshot.isAvailable ? snapshot.freeBytes : nil
                     }
                 ),
                 onOpenSettings: {

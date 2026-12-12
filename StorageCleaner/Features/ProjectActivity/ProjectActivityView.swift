@@ -9,7 +9,7 @@ struct ProjectActivityView: View {
     @State private var selectedProject: ProjectInfo?
     @State private var selectedTechnologyDetail: ProjectTechnology?
     @State var showHibernateSheet = false
-    @AppStorage("inactivityThreshold")
+    @AppStorage(InactivityThreshold.storageKey)
     private var inactivityThreshold: InactivityThreshold = .oneMonth
 
     init(
