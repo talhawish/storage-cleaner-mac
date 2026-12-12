@@ -49,16 +49,26 @@ enum DeveloperToolCaches {
         Entry(name: "Bazel", paths: [home(".cache/bazel")]),
         Entry(name: "pre-commit", paths: [home(".cache/pre-commit")]),
         Entry(name: "Prisma engines", paths: [home(".cache/prisma")]),
-        Entry(name: "Terraform plugins", paths: [home(".terraform.d/plugin-cache")])
+        Entry(name: "Terraform plugins", paths: [home(".terraform.d/plugin-cache")]),
+        Entry(name: "Firebase CLI", paths: [home(".cache/firebase")]),
+        Entry(name: "Node & Corepack", paths: [home(".cache/node")]),
+        Entry(name: "VS Code ripgrep", paths: [home(".cache/vscode-ripgrep")]),
+        Entry(name: "Android CLI cache", paths: [home(".android/cache"), home(".android/metrics")]),
+        Entry(name: "SwiftLint", paths: libraryCaches("SwiftLint"))
     ]
 
-    /// Electron-based editors keep their caches beside user settings in Application Support; only
-    /// the cache folders are listed, never `User/` (settings, snippets, workspace history).
+    /// Electron-based editors and developer apps keep their caches beside user settings in
+    /// Application Support; only regenerable cache and log folders are listed, never `User/`,
+    /// `Partitions/`, `IndexedDB`, or `Local Storage`.
     private static let editorEntries: [Entry] = {
-        let editors = ["Code", "Code - Insiders", "Cursor", "Windsurf", "VSCodium", "Antigravity", "Trae"]
+        let editors = [
+            "Code", "Code - Insiders", "Cursor", "Windsurf", "VSCodium",
+            "Antigravity", "Trae", "Claude", "Postman"
+        ]
         let cacheFolders = [
-            "Cache", "CachedData", "CachedExtensionVSIXs", "CachedProfilesData", "Code Cache",
-            "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache", "logs", "Service Worker/CacheStorage"
+            "Cache", "Cache.noindex", "CachedData", "CachedExtensionVSIXs", "CachedProfilesData",
+            "Code Cache", "GPUCache", "DawnGraphiteCache", "GraphiteDawnCache", "DawnWebGPUCache",
+            "Crashpad", "logs", "Service Worker/CacheStorage"
         ]
         return editors.map { editor in
             let root = SystemJunkPaths.applicationSupport.appending(path: editor, directoryHint: .isDirectory)

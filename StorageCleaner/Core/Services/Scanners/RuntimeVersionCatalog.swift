@@ -63,6 +63,7 @@ enum RuntimeVersionCatalog {
         collector.add(.flutter, .flutterSdk, flutterSdks(home: environment.home))
         collector.add(.haskell, .stack, stackGhcInstalls(home: environment.home))
         collector.add(.scala, .homebrew, homebrewScalaCellars(cellars: environment.homebrewCellars))
+        collector.add(.claudeCode, .claudeCode, claudeCodeItems(home: environment.home))
         collector.addNestedRoots(home: environment.home)
 
         return collector.finalizeGroups()
@@ -244,6 +245,7 @@ extension RuntimeVersionCatalog {
             ".bun/install/install",
             ".deno/bin",
             ".stack/programs",
+            ".local/share/claude/versions",
             "Library/Application Support/Herd",
             "development/flutter",
             "flutter",
@@ -375,6 +377,27 @@ extension RuntimeVersionCatalog {
             guard name.hasPrefix("deno-") else { return nil }
             // Extract the version segment: `deno-1.45.5` → `1.45.5`.
             let label = String(name.dropFirst("deno-".count))
+            return item(url: entry, label: label)
+        }
+    }
+
+    /// Claude Code keeps each auto-updated standalone binary under `~/.local/share/claude/versions/<ver>`.
+    /// Multiple 300+ MB versions accumulate over time; older binaries are safe to remove while keeping newest.
+    static func claudeCodeItems(home: URL) -> [RuntimeVersionItem] {
+        let versionsDir = home.appendingPathComponent(".local/share/claude/versions", isDirectory: true)
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: versionsDir,
+            includingPropertiesForKeys: Array(keys),
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+        return entries.compactMap { entry -> RuntimeVersionItem? in
+            let values = try? entry.resourceValues(forKeys: keys)
+            guard values?.isRegularFile == true, values?.isSymbolicLink != true else { return nil }
+            let label = entry.lastPathComponent
+            guard !VersionKey.parse(label).numbers.isEmpty else { return nil }
             return item(url: entry, label: label)
         }
     }

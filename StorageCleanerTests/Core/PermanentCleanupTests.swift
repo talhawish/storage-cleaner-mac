@@ -100,8 +100,36 @@ final class PermanentCleanupTests: XCTestCase {
     }
 
     func testEditorUserStateIsNeverTreatedAsCache() {
-        for path in ["Library/Application Support/Code/User", "Library/Application Support/Cursor/User/settings.json"] {
+        let protectedPaths = [
+            "Library/Application Support/Code/User",
+            "Library/Application Support/Cursor/User/settings.json",
+            "Library/Application Support/Claude/Partitions",
+            "Library/Application Support/Claude/Local Storage",
+            "Library/Application Support/Postman/Partitions",
+            "Library/Application Support/Antigravity/User"
+        ]
+        for path in protectedPaths {
             XCTAssertFalse(RegenerableContentPolicy.isRegenerable(home.appending(path: path)), path)
+        }
+    }
+
+    func testExpandedDeveloperAndEditorCachesAreRegenerable() {
+        let cachePaths = [
+            ".yarn/berry/metadata",
+            "Library/Caches/pnpm",
+            ".local/share/pnpm/store",
+            ".pnpm-store",
+            ".cache/firebase",
+            ".cache/node",
+            ".android/cache",
+            "Library/Logs/CoreSimulator",
+            "Library/Caches/com.apple.amp.itmstransporter",
+            "Library/Application Support/Claude/Cache.noindex",
+            "Library/Application Support/Antigravity/GraphiteDawnCache",
+            "Library/Application Support/Postman/Code Cache"
+        ]
+        for path in cachePaths {
+            XCTAssertTrue(RegenerableContentPolicy.isRegenerable(home.appending(path: path)), path)
         }
     }
 

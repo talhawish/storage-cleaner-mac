@@ -7,6 +7,8 @@ struct AppShellView: View {
     @State var detailPath = NavigationPath()
     @State private var pendingSwitch: PendingSidebarSwitch?
     @State private var isSidebarExpanded = true
+    @Environment(\.accessibilityReduceMotion)
+    private var reduceMotion
     @AppStorage("showReviewItems")
     var showReviewItems = true
 
@@ -19,8 +21,8 @@ struct AppShellView: View {
             detailColumn
                 .overlay(alignment: .bottom) { cleanupNoticeOverlay }
         }
-        .animation(.smooth, value: isSidebarExpanded)
-        .animation(.smooth, value: viewModel.cleanupNotice)
+        .animation(reduceMotion ? nil : .smooth, value: isSidebarExpanded)
+        .animation(reduceMotion ? nil : .smooth, value: viewModel.cleanupNotice)
         .tint(AppTheme.accent)
         .navigationTitle("Storage Cleaner")
         .toolbar { sidebarToggleToolbarItem }
@@ -199,7 +201,7 @@ private extension AppShellView {
     @ViewBuilder var cleanupNoticeOverlay: some View {
         if let notice = viewModel.cleanupNotice {
             CleanupNoticeBanner(notice: notice) {
-                withAnimation(.smooth) { viewModel.cleanupNotice = nil }
+                withAnimation(reduceMotion ? nil : .smooth) { viewModel.cleanupNotice = nil }
             }
             .padding(AppTheme.Spacing.large)
             .id(notice.id)
@@ -211,7 +213,11 @@ private extension AppShellView {
             Button {
                 isSidebarExpanded.toggle()
             } label: {
-                Image(systemName: isSidebarExpanded ? "sidebar.left" : "sidebar.right")
+                Label(
+                    isSidebarExpanded ? "Collapse Sidebar" : "Expand Sidebar",
+                    systemImage: isSidebarExpanded ? "sidebar.left" : "sidebar.right"
+                )
+                .labelStyle(.iconOnly)
             }
             .help(isSidebarExpanded ? "Collapse sidebar" : "Expand sidebar")
             .accessibilityIdentifier("toolbar-sidebar-toggle")

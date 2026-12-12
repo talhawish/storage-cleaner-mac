@@ -291,4 +291,26 @@ final class RuntimeVersionCatalogTests: XCTestCase {
         let haskell = try XCTUnwrap(group(groups, runtime: .haskell, source: .stack))
         XCTAssertEqual(haskell.items.count, 2, "Same version on different arches collapses")
     }
+
+    // MARK: - Claude Code
+
+    func testClaudeCodeVersionsDetectOlderBinariesAndIgnoreSymlinksAndNonVersions() throws {
+        let versionsDir = try makeDir("home/.local/share/claude/versions")
+        let older = versionsDir.appendingPathComponent("2.1.328")
+        let newest = versionsDir.appendingPathComponent("2.1.346")
+        let nonVersion = versionsDir.appendingPathComponent("README")
+        FileManager.default.createFile(atPath: older.path, contents: Data(repeating: 1, count: 16))
+        FileManager.default.createFile(atPath: newest.path, contents: Data(repeating: 2, count: 16))
+        FileManager.default.createFile(atPath: nonVersion.path, contents: Data())
+        try FileManager.default.createSymbolicLink(
+            at: versionsDir.appendingPathComponent("2.1.350"),
+            withDestinationURL: newest
+        )
+
+        let groups = RuntimeVersionCatalog.discoverGroups(environment: environment())
+        let claude = try XCTUnwrap(group(groups, runtime: .claudeCode, source: .claudeCode))
+        XCTAssertEqual(claude.items.map(\.versionLabel), ["2.1.346", "2.1.328"])
+        XCTAssertEqual(claude.items.first?.isNewest, true)
+        XCTAssertEqual(claude.olderItems.map(\.versionLabel), ["2.1.328"])
+    }
 }

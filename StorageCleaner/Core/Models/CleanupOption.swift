@@ -79,8 +79,12 @@ enum CleanupOptionsRegistry {
             paths: [
                 "~/.npm",
                 "~/Library/pnpm/store",
+                "~/Library/Caches/pnpm",
+                "~/.local/share/pnpm/store",
+                "~/.pnpm-store",
                 "~/.cache/yarn",
                 "~/.yarn/berry/cache",
+                "~/.yarn/berry/metadata",
                 "~/.bun/install/cache"
             ],
             isSafeByDefault: true,
@@ -236,7 +240,7 @@ enum CleanupOptionsRegistry {
         CleanupOption(
             id: "dev-tool-caches",
             name: "Tool & Editor Caches",
-            description: "Playwright & Puppeteer browsers, CocoaPods, Go build, JetBrains, and VS Code / Cursor caches",
+            description: "Playwright, Firebase, CocoaPods, Go build, JetBrains, and editor / dev app caches",
             icon: "wrench.and.screwdriver.fill",
             iconColor: "teal",
             domain: .otherCaches,
@@ -308,12 +312,16 @@ enum CleanupOptionsRegistry {
         CleanupOption(
             id: "tmp-files",
             name: "Temporary Files",
-            description: "Stale temporary files and crash logs",
+            description: "Stale crash handler caches and diagnostic temporary files",
             icon: "doc.badge.clock.fill",
             iconColor: "orange",
             domain: .otherCaches,
             safety: .safe,
-            paths: ["~/Library/Caches/com.apple-crashreporter"],
+            paths: [
+                "~/Library/Caches/crashpad_handler",
+                "~/Library/Caches/chrome_crashpad_handler",
+                "~/Library/Caches/com.crashlytics.data"
+            ],
             isSafeByDefault: true,
             category: .system,
             storageKind: .junkFiles

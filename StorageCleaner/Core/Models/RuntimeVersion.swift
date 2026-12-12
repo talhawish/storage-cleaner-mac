@@ -28,6 +28,7 @@ enum DevRuntime: String, CaseIterable, Identifiable, Sendable {
     case lua
     case androidNDK
     case androidBuildTools
+    case claudeCode
 
     var id: String { rawValue }
 
@@ -55,6 +56,7 @@ enum DevRuntime: String, CaseIterable, Identifiable, Sendable {
         case .lua: "Lua"
         case .androidNDK: "Android NDK"
         case .androidBuildTools: "Android build tools"
+        case .claudeCode: "Claude Code"
         }
     }
 
@@ -71,6 +73,7 @@ enum DevRuntime: String, CaseIterable, Identifiable, Sendable {
         case .dotnet: "number.square.fill"
         case .flutter: "wind"
         case .androidNDK, .androidBuildTools: "hammer.fill"
+        case .claudeCode: "sparkles"
         }
     }
 
@@ -92,6 +95,7 @@ enum DevRuntime: String, CaseIterable, Identifiable, Sendable {
         case .haskell: .violet
         case .elixir, .erlang, .perl, .swift, .lua: .teal
         case .androidNDK, .androidBuildTools: .mint
+        case .claudeCode: .violet
         }
     }
 }
@@ -125,6 +129,7 @@ enum VersionSource: String, Sendable {
     case stack
     case ghcup
     case androidSDK
+    case claudeCode
 
     /// Friendly manager label shown under the runtime title.
     var displayName: String {
@@ -155,6 +160,7 @@ enum VersionSource: String, Sendable {
         case .stack: "Stack"
         case .ghcup: "GHCup"
         case .androidSDK: "Android SDK"
+        case .claudeCode: "Claude Code"
         }
     }
 

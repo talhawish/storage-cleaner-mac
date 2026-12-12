@@ -40,4 +40,35 @@ final class DependencyPathsTests: XCTestCase {
         XCTAssertTrue(paths.contains(sdk.path))
         XCTAssertFalse(paths.contains(systemImages.path), "the SDK root already includes every system image")
     }
+
+    func testAndroidStudioCacheDiscoveryFindsVersionedFolders() throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("android-studio-cache-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+        try FileManager.default.createDirectory(
+            at: tempRoot.appendingPathComponent("AndroidStudio2024.3", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        try FileManager.default.createDirectory(
+            at: tempRoot.appendingPathComponent("AndroidStudio2025.1", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        try FileManager.default.createDirectory(
+            at: tempRoot.appendingPathComponent("Chrome", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+
+        let discovered = DependencyPaths.Android.studioCacheDirs(in: tempRoot)
+        XCTAssertEqual(discovered.map(\.lastPathComponent), ["AndroidStudio2024.3", "AndroidStudio2025.1"])
+    }
+
+    func testTemporaryFilesQuickCleanOptionUsesRealCrashCachePaths() {
+        let tmpOption = CleanupOptionsRegistry.option(byID: "tmp-files")
+        XCTAssertNotNil(tmpOption)
+        XCTAssertFalse(
+            tmpOption?.paths.contains("~/Library/Caches/com.apple-crashreporter") ?? true,
+            "Non-existent com.apple-crashreporter path should not be used"
+        )
+        XCTAssertTrue(tmpOption?.paths.contains("~/Library/Caches/crashpad_handler") ?? false)
+    }
 }

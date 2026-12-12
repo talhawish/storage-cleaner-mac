@@ -122,9 +122,7 @@ struct DashboardView: View {
         viewModel.hasPermissionIssues ? "lock.shield.fill" : "exclamationmark.shield"
     }
 
-    private var permissionBannerTint: Color {
-        viewModel.hasPermissionIssues ? AppTheme.orange : AppTheme.orange
-    }
+    private var permissionBannerTint: Color { AppTheme.orange }
 
     private var statusTitle: String {
         switch viewModel.phase {

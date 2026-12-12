@@ -13,6 +13,9 @@ enum DependencyPaths {
         static let cacheDirs: [URL] = [
             home(".npm"),
             home("Library/pnpm/store"),
+            home("Library/Caches/pnpm"),
+            home(".local/share/pnpm/store"),
+            home(".pnpm-store"),
             home(".yarn"),
             home(".cache/yarn"),
             home(".bun/install/cache"),
@@ -156,7 +159,10 @@ enum DependencyPaths {
             home("Library/Developer/Xcode/UserData/Previews"),
             home("Library/Developer/XCPGDevices"),
             home("Library/Developer/Xcode/DocumentationCache"),
-            home("Library/Developer/CoreSimulator/Caches")
+            home("Library/Developer/CoreSimulator/Caches"),
+            home("Library/Caches/com.apple.dt.Xcode"),
+            home("Library/Caches/com.apple.amp.itmstransporter"),
+            home("Library/Logs/CoreSimulator")
         ]
         /// Debug-symbol packs used to symbolicate stack traces when attaching a real device. These
         /// are re-downloaded automatically by Xcode on demand, so the per-version folders are safe
@@ -220,11 +226,27 @@ enum DependencyPaths {
     // MARK: - Android
 
     enum Android {
-        static let cacheDirs: [URL] = [
-            home("Library/Android/sdk"),
-            home(".android/avd"),
-            home("Library/Caches/Google/AndroidStudio")
-        ]
+        static var cacheDirs: [URL] {
+            [
+                home("Library/Android/sdk"),
+                home(".android/avd")
+            ] + studioCacheDirs(in: home("Library/Caches/Google"))
+        }
+
+        /// Android Studio writes versioned cache folders (`AndroidStudio2024.3`, `AndroidStudio2025.1`, …)
+        /// inside `~/Library/Caches/Google`. Discover them dynamically and fall back to the base name.
+        static func studioCacheDirs(in googleCachesRoot: URL, fileManager: FileManager = .default) -> [URL] {
+            let discovered = (try? fileManager.contentsOfDirectory(
+                at: googleCachesRoot,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ))?
+                .filter { $0.lastPathComponent.hasPrefix("AndroidStudio") }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent } ?? []
+            return discovered.isEmpty
+                ? [googleCachesRoot.appending(path: "AndroidStudio", directoryHint: .isDirectory)]
+                : discovered
+        }
     }
 
     // MARK: - AI Models
@@ -303,6 +325,7 @@ enum DependencyPaths {
         static let cacheDirs: [URL] = [
             home("Library/Caches/com.apple.Safari"),
             home("Library/Caches/Google/Chrome"),
+            home("Library/Caches/Google/Chrome-headless"),
             home("Library/Caches/Microsoft Edge"),
             home("Library/Caches/Firefox"),
             home("Library/Caches/company.thebrowser.Browser"),
