@@ -54,6 +54,24 @@ final class EmulatorSandboxFallbackTests: XCTestCase {
         XCTAssertNil(discovery.failureMessage, "The registry made the inventory reliable again")
     }
 
+    /// simctl succeeds from the sandbox but adds the Xcode-license notice on standard error, which
+    /// used to make the device list unreadable and show "simctl couldn't list simulator devices: {".
+    func testDevicesAreListedDespiteTheLicenseNotice() async throws {
+        let notice = "You have not agreed to the Xcode license agreements. Please run 'sudo xcodebuild -license'."
+        for output in [Self.devicesJSON + "\n" + notice, notice + "\n" + Self.devicesJSON] {
+            let service = makeService(
+                runtimeList: .init(exitCode: 153, output: Self.sandboxedRuntimeListOutput),
+                deviceList: output
+            )
+
+            let discovery = await service.discoverWithDiagnostics()
+
+            XCTAssertEqual(discovery.images.filter { $0.platform == .simulatorDevices }.map(\.title), ["iPhone 17 Pro"])
+            XCTAssertNil(discovery.failureMessage)
+        }
+        XCTAssertNil(EmulatorManagementService.CommandOutput(exitCode: 0, output: notice).json)
+    }
+
     func testDevicesAreNotFlaggedUnavailableWhenRuntimesCouldNotBeListed() async throws {
         let service = makeService(runtimeList: .init(exitCode: 153, output: Self.sandboxedRuntimeListOutput))
 
@@ -140,11 +158,12 @@ final class EmulatorSandboxFallbackTests: XCTestCase {
 
     private func makeService(
         runtimeList: EmulatorManagementService.CommandOutput,
+        deviceList: String = devicesJSON,
         registry: [RegisteredSimulatorRuntime] = [registeredRuntime]
     ) -> EmulatorManagementService {
         EmulatorManagementService(
             runCommand: { _, arguments in
-                arguments.first == "runtime" ? runtimeList : .init(exitCode: 0, output: Self.devicesJSON)
+                arguments.first == "runtime" ? runtimeList : .init(exitCode: 0, output: deviceList)
             },
             locateSimctl: { URL(fileURLWithPath: "/Applications/Xcode.app/Contents/Developer/usr/bin/simctl") },
             androidSystemImagesRoot: { nil },

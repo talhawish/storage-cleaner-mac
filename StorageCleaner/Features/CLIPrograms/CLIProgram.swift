@@ -91,8 +91,12 @@ enum CLIProgramCatalog {
         let nodeGlobals = NodeGlobalCatalog.installedPrograms()
         let npx = NodeGlobalCatalog.npxCachedPrograms()
         let binaries = InstalledBinaryCatalog.installedPrograms()
-        return deduplicated(fromRoots + nodeGlobals + binaries + npx)
-            .filter { FileManager.default.fileExists(atPath: $0.url.path) }
+        return readable(deduplicated(fromRoots + nodeGlobals + binaries + npx))
+    }
+
+    /// The sandbox sees that Homebrew exists but can't read it, which would list it as 0 KB.
+    static func readable(_ programs: [CLIProgram], fileManager: FileManager = .default) -> [CLIProgram] {
+        programs.filter { fileManager.isReadableFile(atPath: $0.url.path) }
     }
 
     /// First occurrence of each URL wins; keeps the richer, source-ordered entry.

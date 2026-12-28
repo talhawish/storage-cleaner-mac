@@ -9,6 +9,7 @@ struct ProjectActivityView: View {
     @State private var selectedProject: ProjectInfo?
     @State private var selectedTechnologyDetail: ProjectTechnology?
     @State var showHibernateSheet = false
+    @State private var isQuiet = false
     @AppStorage(InactivityThreshold.storageKey)
     private var inactivityThreshold: InactivityThreshold = .oneMonth
 
@@ -134,6 +135,7 @@ struct ProjectActivityView: View {
         ScanningLoaderView(
             title: "Finding your developer projects",
             subtitle: "Detecting Xcode, Node.js, Rust, Go, Android, Python, and more across your home directory.",
+            isQuiet: isQuiet,
             progress: nil,
             currentLocation: "~/",
             scanners: [
@@ -149,6 +151,7 @@ struct ProjectActivityView: View {
             ],
             cancelAction: viewModel.cancelScan
         )
+        .trackingQuietScan($isQuiet, activity: "projects")
     }
 
     private func dashboard(snapshot: ProjectActivitySnapshot) -> some View {

@@ -75,20 +75,22 @@ enum DeveloperToolCaches {
         Entry(name: "SwiftLint", paths: libraryCaches("SwiftLint"))
     ]
 
+    /// Editors and developer apps whose Application Support folder is named after them.
+    static let editorNames = [
+        "Code", "Code - Insiders", "Cursor", "Windsurf", "VSCodium",
+        "Antigravity", "Trae", "Claude", "Postman"
+    ]
+
     /// Electron-based editors and developer apps keep their caches beside user settings in
     /// Application Support; only regenerable cache and log folders are listed, never `User/`,
     /// `Partitions/`, `IndexedDB`, or `Local Storage`.
     private static let editorEntries: [Entry] = {
-        let editors = [
-            "Code", "Code - Insiders", "Cursor", "Windsurf", "VSCodium",
-            "Antigravity", "Trae", "Claude", "Postman"
-        ]
         let cacheFolders = [
             "Cache", "Cache.noindex", "CachedData", "CachedExtensionVSIXs", "CachedProfilesData",
             "Code Cache", "GPUCache", "DawnGraphiteCache", "GraphiteDawnCache", "DawnWebGPUCache",
             "Crashpad", "logs", "Service Worker/CacheStorage"
         ]
-        return editors.map { editor in
+        return editorNames.map { editor in
             let root = SystemJunkPaths.applicationSupport.appending(path: editor, directoryHint: .isDirectory)
             return Entry(
                 name: "\(editor) caches",

@@ -25,14 +25,20 @@ enum AppleManagedLibraries {
     ]
 
     private static let appleIdentifierPrefix = "com.apple."
-    private static let photoLibrarySuffix = ".photoslibrary"
+    /// Library bundles that macOS guards wherever they are: Photos, iMovie, TV, Music, and the
+    /// iPhoto and Aperture libraries that Photos migrates.
+    private static let libraryExtensions: Set<String> = [
+        "photoslibrary", "photolibrary", "migratedphotolibrary", "aplibrary",
+        "imovielibrary", "theater", "tvlibrary", "musiclibrary"
+    ]
     private static let mediaNames = Set(mediaPaths.map { ($0 as NSString).lastPathComponent })
 
     /// `true` for the store's top folder, so a walk can skip it before opening it. The name is
     /// compared first, which keeps this cheap for the millions of other folders a walk visits.
     static func isLibrary(_ url: URL, home: URL = UserHomeDirectory.url) -> Bool {
         let name = url.lastPathComponent
-        if name.hasSuffix(photoLibrarySuffix) { return true }
+        // `pathExtension` allocates, so it is only asked for names that have one.
+        if name.contains("."), libraryExtensions.contains(url.pathExtension.lowercased()) { return true }
         if mediaNames.contains(name) {
             let path = url.standardizedFileURL.path
             return mediaPaths.contains { path == home.appending(path: $0).standardizedFileURL.path }

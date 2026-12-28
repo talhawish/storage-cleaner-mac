@@ -68,6 +68,17 @@ final class CLIProgramCatalogTests: XCTestCase {
         XCTAssertEqual(programs.first?.displayName, "Homebrew formulae")
     }
 
+    func testProgramsThatCannotBeReadAreLeftOut() throws {
+        let open = try makeTempDirectory(named: "Cellar")
+        let closed = try makeTempDirectory(named: "Caskroom")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: closed.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: closed.path) }
+
+        let programs = [open, closed].map(CLIProgramCatalog.descriptor(for:))
+
+        XCTAssertEqual(CLIProgramCatalog.readable(programs).map(\.url), [open])
+    }
+
     func testCanonicalRootsIncludesCargoAndBunBins() {
         // These paths are in DependencyPaths.CLI.homeDirs and must be
         // reflected in canonicalRoots so the independent CLI Programs

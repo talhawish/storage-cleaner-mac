@@ -350,7 +350,8 @@ are preselected. Everything else it finds is listed under **More you can free**,
 - **In use**: an item that a running program has files open in is labeled with that program and is
   only removed when picked by hand. Projects with a process running in them, or with changes in the
   last two hours, keep their builds; the list names them. Inside the App Sandbox macOS hides other
-  programs, so there only the recent-changes check applies.
+  programs' files, so there a cache counts as in use while the app that owns it is open, projects go by
+  recent changes alone, and the confirmation reminds you to let Terminal commands finish.
 - **Skip the Trash**: the confirmation can delete items for good that would otherwise go to the
   Trash, so their space is freed right away. It is off every time.
 

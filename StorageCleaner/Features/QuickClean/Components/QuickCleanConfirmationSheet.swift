@@ -8,6 +8,8 @@ struct QuickCleanConfirmationSheet: View {
     let categories: [QuickCleanCategory]
     let selection: Set<QuickCleanTarget>
     var methodResolver: CleanupMethodResolver = .live
+    /// `false` in the sandbox, where commands running in a terminal can't be detected.
+    var seesRunningCommands = !AppSandbox.isActive
     /// Receives `true` when the user chose to skip the Trash.
     let onConfirm: (Bool) -> Void
     let onCancel: () -> Void
@@ -92,6 +94,14 @@ struct QuickCleanConfirmationSheet: View {
                     tint: AppTheme.orange,
                     text: "Some selected items are in use. Quit \(programsInUse.formatted()) first, or go back "
                         + "and deselect them."
+                )
+            }
+            if !seesRunningCommands, !fileItems.isEmpty {
+                AppModalBanner(
+                    systemImage: "terminal",
+                    tint: AppTheme.cyan,
+                    text: "Storage Cleaner can't see commands running in Terminal. Let any builds or installs "
+                        + "finish first."
                 )
             }
             if !devices.isEmpty {

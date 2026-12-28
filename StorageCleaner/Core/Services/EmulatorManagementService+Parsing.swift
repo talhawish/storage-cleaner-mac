@@ -169,3 +169,14 @@ extension EmulatorManagementService {
 
     private static let xcodeLicenseNoticePrefix = "You have not agreed to the Xcode license"
 }
+
+extension EmulatorManagementService.CommandOutput {
+    /// The JSON object in the output. `output` also holds what the tool wrote to standard error:
+    /// inside the App Sandbox simctl adds an Xcode-license notice to every successful answer.
+    var json: Data? {
+        guard let start = output.firstIndex(of: "{"), let end = output.lastIndex(of: "}"), start < end else {
+            return nil
+        }
+        return Data(output[start...end].utf8)
+    }
+}

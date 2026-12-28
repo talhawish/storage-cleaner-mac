@@ -34,7 +34,10 @@ struct QuickCleanSources: Sendable {
             emulators: { emulators.measuringRemainingSizes(in: await emulators.discover().filter(\.isDevice)) },
             androidStudioPaths: { AndroidStudioCacheDiscovery.discover() },
             buildOutput: { await ProjectBuildOutputDiscovery().discover() },
-            openFileHolders: { OpenFileHolders.holders(of: $0) }
+            openFileHolders: {
+                // The sandbox hides other programs' open files, so go by which apps are open.
+                AppSandbox.isActive ? RunningAppCaches.holders(of: $0) : OpenFileHolders.holders(of: $0)
+            }
         )
     }
 }

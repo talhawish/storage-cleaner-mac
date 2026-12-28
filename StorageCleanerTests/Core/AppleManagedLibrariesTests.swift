@@ -18,7 +18,8 @@ final class AppleManagedLibrariesTests: XCTestCase {
     func testRecognizesOnlyTheLibraryFoldersThemselves() {
         let libraries = [
             "Music", "Movies/TV", "Library/Mail", "Library/Mobile Documents",
-            "Library/com.apple.bluetoothuser", "Pictures/Photos Library.photoslibrary"
+            "Library/com.apple.bluetoothuser", "Pictures/Photos Library.photoslibrary",
+            "Movies/iMovie Library.imovielibrary", "Movies/iMovie Theater.theater", "Work/Old.PhotosLibrary"
         ]
         for path in libraries {
             XCTAssertTrue(AppleManagedLibraries.isLibrary(home.appending(path: path), home: home), path)
@@ -26,7 +27,7 @@ final class AppleManagedLibrariesTests: XCTestCase {
         let others = [
             "Movies", "Pictures", "Projects/Music", "Movies/Exports/TV", "Projects/Mail",
             "Library/Developer", "Library/Caches", "Library/Application Support", "Library/pnpm",
-            "Projects/com.apple.sample"
+            "Projects/com.apple.sample", "Projects/home.theater.app", "Projects/theater"
         ]
         for path in others {
             XCTAssertFalse(AppleManagedLibraries.isLibrary(home.appending(path: path), home: home), path)

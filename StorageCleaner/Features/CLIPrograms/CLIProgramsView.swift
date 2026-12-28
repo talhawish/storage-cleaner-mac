@@ -186,7 +186,9 @@ struct CLIProgramsView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("CLI Programs & Toolchains")
                     .font(.title2.weight(.semibold))
-                Text("Homebrew, version managers, and installed command-line toolchains")
+                Text(AppSandbox.isActive
+                    ? "Version managers and command-line tools. App Store apps can't read Homebrew packages."
+                    : "Homebrew, version managers, and installed command-line toolchains")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)

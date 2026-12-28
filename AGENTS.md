@@ -114,6 +114,10 @@ Mirror it with a test under `StorageCleanerTests/`.
   `SystemJunkProtectionPolicy` paths before opening them; apply the same check in any new walk, and
   check eligibility by path before calling `DirectoryAccessProbe`. Folder grants are only needed in the
   sandbox (`AppSandbox.isActive`).
+* **Test the sandboxed build before a release.** `swift run` and the UI tests are not sandboxed. Archive,
+  open the app inside the archive, and check scans, Quick Clean, Simulators and CLI Programs. There,
+  `simctl` adds a license notice to its output (`CommandOutput.json`), Homebrew can't be read, and other
+  programs' files are invisible.
 * **Navigation** is a `NavigationSplitView` keyed off `SidebarItem` (`.section(AppSection)` or a
   dynamic `.developerDomain(StorageDomain)`); sections like Large Files / Screenshots scan a filtered
   subset of kinds (`AppSection.filterKinds`). The sidebar's "Developer" group renders one dynamic row
@@ -142,7 +146,8 @@ Mirror it with a test under `StorageCleanerTests/`.
   with `scope: .everything`; options that are off in Settings come back with `isEnabled == false` and
   are listed but never preselected. `BuildOutputInspector` decides what inside a build folder is
   really tool output: never offer a whole `build` or `.dart_tool` folder without it.
-  `OpenFileHolders` marks items a running program uses. `skippingTrash` on `CleanupService` and
+  `OpenFileHolders` marks items a running program uses; the sandbox hides other programs' open files,
+  so there `RunningAppCaches` goes by which apps are open. `skippingTrash` on `CleanupService` and
   `EmulatorsServicing` deletes for good; use it only for a choice the user confirmed. Add new cache locations to `DependencyPaths` / `DeveloperToolCaches` (so the scanners and
   `RegenerableContentPolicy` see them too), never as string literals only in the registry.
   `QuickCleanPreferences` is the single source of truth for enabled options; when adding an option,

@@ -11,8 +11,6 @@ struct ScanProgressView: View {
     let subtitle: String
     let visibleScannerKinds: Set<StorageFindingKind>?
 
-    /// How long the scan may go without news before the view explains what it could be waiting for.
-    private static let quietPeriod: Duration = .seconds(10)
     @State private var isQuiet = false
 
     init(
@@ -31,27 +29,17 @@ struct ScanProgressView: View {
         ScanningLoaderView(
             title: displayTitle,
             subtitle: displaySubtitle,
-            notice: isQuiet ? Self.quietNotice : nil,
+            isQuiet: isQuiet,
             progress: viewModel.progress == 0 ? nil : viewModel.progress,
             currentLocation: viewModel.currentLocation,
             scannedItemCount: viewModel.scannedItemCount,
             scanners: filteredScanners,
             cancelAction: viewModel.cancelScan
         )
-        .task(id: "\(viewModel.progress)-\(viewModel.scannedItemCount)") {
-            isQuiet = false
-            try? await Task.sleep(for: Self.quietPeriod)
-            guard !Task.isCancelled else { return }
-            isQuiet = true
-        }
+        .trackingQuietScan($isQuiet, activity: "\(viewModel.progress)-\(viewModel.scannedItemCount)")
         .navigationTitle(title)
         .navigationSubtitle("\(StorageFormatting.items(viewModel.scannedItemCount)) inspected")
     }
-
-    /// macOS pauses the app's file access until the user answers a folder prompt, and doesn't tell
-    /// the app, so this names the likely cause without claiming it.
-    private static let quietNotice = "This step is taking a while. If macOS is asking whether Storage Cleaner "
-        + "may access a folder or data from other apps, answer it so the scan can continue."
 
     private var isWaitingForAnotherScan: Bool {
         visibleScannerKinds.map { viewModel.isQueued(Array($0)) } ?? false

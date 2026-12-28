@@ -14,8 +14,8 @@ import SwiftUI
 struct ScanningLoaderView: View {
     let title: String
     let subtitle: String
-    /// Extra help shown under the header, for example when the scan seems to be waiting.
-    let notice: String?
+    /// The scan seems to be waiting for something; see `ScanQuietNotice`.
+    let isQuiet: Bool
     let progress: Double?
     let currentLocation: String?
     let scannedItemCount: Int
@@ -29,7 +29,7 @@ struct ScanningLoaderView: View {
     init(
         title: String,
         subtitle: String,
-        notice: String? = nil,
+        isQuiet: Bool = false,
         progress: Double? = nil,
         currentLocation: String? = nil,
         scannedItemCount: Int = 0,
@@ -40,7 +40,7 @@ struct ScanningLoaderView: View {
     ) {
         self.title = title
         self.subtitle = subtitle
-        self.notice = notice
+        self.isQuiet = isQuiet
         self.progress = progress
         self.currentLocation = currentLocation
         self.scannedItemCount = scannedItemCount
@@ -61,12 +61,8 @@ struct ScanningLoaderView: View {
                 header
                     .accessibilityElement(children: .combine)
 
-                if let notice {
-                    Label(notice, systemImage: "hand.raised.fill")
-                        .font(.callout)
-                        .foregroundStyle(AppTheme.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("scan-quiet-notice")
+                if isQuiet {
+                    ScanQuietNotice()
                 }
 
                 infoChips

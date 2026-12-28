@@ -110,7 +110,7 @@ struct EmulatorManagementService: Sendable {
         // No simctl means no Xcode tooling: an empty result is a true empty, not a failure.
         guard let simctl = locateSimctl() else { return AppleRuntimeDiscovery(images: [], failureMessage: nil) }
         let output = await runCommand(simctl, ["runtime", "list", "-j"])
-        guard output.succeeded, let data = output.output.data(using: .utf8),
+        guard output.succeeded, let data = output.json,
               let decoded = try? JSONDecoder().decode([String: RuntimeJSON].self, from: data) else {
             // simctl can't reach `simdiskimaged` from the App Sandbox. The registry on disk still
             // lists the runtimes, so they stay visible (locked) rather than vanishing.
@@ -192,7 +192,7 @@ struct EmulatorManagementService: Sendable {
             )
         }
         let output = await runCommand(simctl, ["list", "devices", "-j"])
-        guard output.succeeded, let data = output.output.data(using: .utf8),
+        guard output.succeeded, let data = output.json,
               let decoded = try? JSONDecoder().decode(SimulatorDevicesJSON.self, from: data) else {
             return SimulatorDeviceDiscovery(
                 images: [],

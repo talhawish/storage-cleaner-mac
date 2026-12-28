@@ -5,6 +5,7 @@ import SwiftUI
 /// scan is making forward progress, not stuck.
 struct QuickCleanScanningView: View {
     let progress: QuickCleanViewModel.Progress
+    @State private var isQuiet = false
 
     var body: some View {
         VStack(spacing: 22) {
@@ -21,9 +22,14 @@ struct QuickCleanScanningView: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
+            if isQuiet {
+                ScanQuietNotice()
+                    .frame(maxWidth: 480)
+            }
             Spacer()
         }
         .padding(28)
+        .trackingQuietScan($isQuiet, activity: detail + headline)
     }
 
     private var headline: String {
