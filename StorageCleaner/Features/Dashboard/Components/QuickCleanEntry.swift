@@ -43,8 +43,8 @@ struct QuickCleanEntry: View {
         .onAppear { startAnimations() }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("quick-clean-card")
-        .accessibilityLabel("Quick Clean. Instantly find and trash safe-to-delete files.")
-        .accessibilityHint("Opens Quick Clean to scan and remove safe files in one tap")
+        .accessibilityLabel("Quick Clean. Find caches, builds, simulators, and emulators you can remove.")
+        .accessibilityHint("Opens Quick Clean, where you review everything before it is removed")
         .accessibilityAddTraits(.isButton)
     }
 
@@ -83,7 +83,7 @@ struct QuickCleanEntry: View {
                     .foregroundStyle(AppTheme.accent)
                     .accessibilityHidden(true)
             }
-            Text("Instantly find and trash safe-to-delete files across your developer tools and system caches.")
+            Text("Free up space from caches, project builds, simulators, emulators, and Docker in one place.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .lineSpacing(1.5)
@@ -94,8 +94,8 @@ struct QuickCleanEntry: View {
 
     private var benefitPills: some View {
         HStack(spacing: 8) {
-            BenefitPill(symbol: "checkmark.shield.fill", text: "Auto-safe", tint: AppTheme.mint)
-            BenefitPill(symbol: "bolt.fill", text: "1-tap", tint: AppTheme.amber)
+            BenefitPill(symbol: "checkmark.shield.fill", text: "Safe items preselected", tint: AppTheme.mint)
+            BenefitPill(symbol: "eye.fill", text: "You review first", tint: AppTheme.amber)
         }
         .padding(.top, 4)
     }

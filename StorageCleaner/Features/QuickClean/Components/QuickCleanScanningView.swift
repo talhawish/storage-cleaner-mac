@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The "scanning in progress" state. Shows a progress ring and a "category N
-/// of M" counter so the user can see that the scan is making forward
-/// progress, not stuck.
+/// of M" counter with the space found so far, so the user can see that the
+/// scan is making forward progress, not stuck.
 struct QuickCleanScanningView: View {
     let progress: QuickCleanViewModel.Progress
 
@@ -30,7 +30,8 @@ struct QuickCleanScanningView: View {
         if progress.totalCategories == 0 {
             return "Preparing scan…"
         }
-        return "Scanning safe-to-delete items…"
+        guard progress.foundBytes > 0 else { return "Scanning your Mac…" }
+        return "Found \(StorageFormatting.bytes(progress.foundBytes)) so far"
     }
 
     private var detail: String {

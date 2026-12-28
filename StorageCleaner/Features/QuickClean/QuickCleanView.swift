@@ -28,19 +28,21 @@ struct QuickCleanView: View {
             Divider()
             content
         }
-        .frame(width: 680, height: 560)
+        .frame(width: 760, height: 640)
         .background(AppTheme.appBackground)
         .sheet(isPresented: $showCleanConfirmation) {
             confirmationSheet
+        }
+        // Opening Quick Clean is the request to scan; nothing is removed without a confirmation.
+        .onAppear {
+            if viewModel.phase == .idle { viewModel.startScan() }
         }
         .onDisappear { viewModel.cancelScan() }
     }
 
     @ViewBuilder private var content: some View {
         switch viewModel.phase {
-        case .idle:
-            readyView
-        case .scanning:
+        case .idle, .scanning:
             scanningView
         case .review:
             reviewView
@@ -58,8 +60,7 @@ struct QuickCleanView: View {
     private var headerBar: some View {
         QuickCleanHeader(
             subtitle: headerSubtitle,
-            showsSettingsButton: onOpenSettings != nil
-                && (viewModel.phase == .idle || viewModel.phase == .review),
+            showsSettingsButton: onOpenSettings != nil && viewModel.phase == .review,
             onSettings: { onOpenSettings?() },
             onClose: { dismiss() }
         )
@@ -67,10 +68,8 @@ struct QuickCleanView: View {
 
     private var headerSubtitle: String {
         switch viewModel.phase {
-        case .idle:
-            return "Caches, build output, Docker, and simulators in one step"
-        case .scanning:
-            return "Scanning enabled categories…"
+        case .idle, .scanning:
+            return "Looking for everything you can clean…"
         case .review:
             return "Review the items you'd like to clean"
         case .cleaning:
@@ -89,12 +88,6 @@ struct QuickCleanView: View {
 
     // MARK: - Phases
 
-    private var readyView: some View {
-        QuickCleanReadyView(
-            onStartScan: { viewModel.startScan() }
-        )
-    }
-
     private var scanningView: some View {
         QuickCleanScanningView(
             progress: viewModel.progress
@@ -106,7 +99,8 @@ struct QuickCleanView: View {
             QuickCleanSummaryBar(
                 selectedItemCount: viewModel.totalSelectedItems,
                 selectedBytes: viewModel.totalSelectedBytes,
-                totalCategories: viewModel.populatedCategories.count,
+                foundBytes: viewModel.scan.totalBytes,
+                onSelectRecommended: viewModel.selectRecommended,
                 onSelectAll: viewModel.selectAll,
                 onDeselectAll: viewModel.deselectAll
             )
@@ -119,22 +113,38 @@ struct QuickCleanView: View {
 
     private var reviewList: some View {
         ScrollView {
-            LazyVStack(spacing: 12) {
-                ForEach(viewModel.populatedCategories) { category in
-                    QuickCleanCategoryCard(
-                        category: category,
-                        isExpanded: viewModel.isExpanded(category),
-                        isFullySelected: viewModel.isCategoryFullySelected(category),
-                        isPartiallySelected: viewModel.isCategoryPartiallySelected(category),
-                        tint: category.tint,
-                        onToggleCategory: { viewModel.toggleCategory(category) },
-                        onToggleExpansion: { viewModel.toggleExpansion(category) },
-                        onToggleItem: { viewModel.toggle($0.target) },
-                        isItemSelected: { viewModel.isSelected($0.target) }
+            LazyVStack(alignment: .leading, spacing: 12) {
+                categoryCards(viewModel.enabledCategories)
+                if !viewModel.otherCategories.isEmpty {
+                    QuickCleanSectionHeader(
+                        title: "More you can free",
+                        message: "Nothing here is selected for you. Pick what you no longer need.",
+                        bytes: viewModel.otherCategories.reduce(0) { $0 + $1.bytes }
                     )
+                    .accessibilityIdentifier("quick-clean-more-heading")
+                    categoryCards(viewModel.otherCategories)
+                }
+                if !viewModel.scan.projectsInUse.isEmpty {
+                    QuickCleanProjectsInUse(projects: viewModel.scan.projectsInUse)
                 }
             }
             .padding(20)
+        }
+    }
+
+    private func categoryCards(_ categories: [QuickCleanCategory]) -> some View {
+        ForEach(categories) { category in
+            QuickCleanCategoryCard(
+                category: category,
+                isExpanded: viewModel.isExpanded(category),
+                isFullySelected: viewModel.isCategoryFullySelected(category),
+                isPartiallySelected: viewModel.isCategoryPartiallySelected(category),
+                tint: category.tint,
+                onToggleCategory: { viewModel.toggleCategory(category) },
+                onToggleExpansion: { viewModel.toggleExpansion(category) },
+                onToggleItem: { viewModel.toggle($0.target) },
+                isItemSelected: { viewModel.isSelected($0.target) }
+            )
         }
     }
 
@@ -153,6 +163,7 @@ struct QuickCleanView: View {
                 Label("Review & Confirm", systemImage: "checkmark.shield.fill")
                     .frame(minWidth: 200)
             }
+            .accessibilityIdentifier("quick-clean-review")
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .disabled(!viewModel.hasSelection)
@@ -162,7 +173,7 @@ struct QuickCleanView: View {
     }
 
     private var cleaningView: some View {
-        QuickCleanCleaningView(itemCount: viewModel.totalSelectedItems)
+        QuickCleanCleaningView(itemCount: viewModel.totalSelectedItems, progress: viewModel.cleanupProgress)
     }
 
     private var needsAccessView: some View {
@@ -192,9 +203,9 @@ struct QuickCleanView: View {
         QuickCleanConfirmationSheet(
             categories: viewModel.populatedCategories,
             selection: viewModel.selection,
-            onConfirm: {
+            onConfirm: { skipsTrash in
                 showCleanConfirmation = false
-                viewModel.performCleanup()
+                viewModel.performCleanup(skippingTrash: skipsTrash)
             },
             onCancel: { showCleanConfirmation = false }
         )

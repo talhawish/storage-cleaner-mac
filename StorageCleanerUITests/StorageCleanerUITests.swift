@@ -26,8 +26,8 @@ final class StorageCleanerUITests: XCTestCase {
     /// same `StorageFindingKind` (`.junkFiles`), so SwiftUI's `ForEach`
     /// only rendered the first finding. The header showed the correct total
     /// while the list showed a single row. This test ensures the modal opens
-    /// from the dashboard and that the review list (once it appears) is not
-    /// shorter than the summary.
+    /// from the dashboard, scans on its own, and reaches the review step with
+    /// the projects it left alone explained.
     @MainActor
     func testQuickCleanOpensFromDashboardCard() {
         let app = launchApp(extraArguments: ["--complete-demo-scan-immediately"])
@@ -38,6 +38,15 @@ final class StorageCleanerUITests: XCTestCase {
 
         let header = app.staticTexts["Quick Clean"]
         XCTAssertTrue(header.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["quick-clean-review"].waitForExistence(timeout: 60))
+        // The list is lazy, so the heading exists only once it has been scrolled near.
+        let moreHeading = app.descendants(matching: .any)["quick-clean-more-heading"]
+        let reviewList = app.sheets.firstMatch.scrollViews.firstMatch
+        XCTAssertTrue(reviewList.waitForExistence(timeout: 4))
+        for _ in 0..<10 where !moreHeading.exists {
+            reviewList.scroll(byDeltaX: 0, deltaY: -300)
+        }
+        XCTAssertTrue(moreHeading.waitForExistence(timeout: 4))
     }
 
     @MainActor
@@ -342,6 +351,8 @@ final class StorageCleanerUITests: XCTestCase {
             sidebar.scroll(byDeltaX: 0, deltaY: row.frame.midY > sidebar.frame.midY ? -150 : 150)
         }
         XCTAssertTrue(sidebar.frame.contains(row.frame), "Sidebar item should be visible before clicking")
+        // Another app's window may have come forward since the last click.
+        app.activate()
         row.click()
     }
 

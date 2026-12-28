@@ -322,6 +322,20 @@ final class PermanentCleanupTests: XCTestCase {
         return url
     }
 
+    func testSkippingTheTrashDeletesWhatWouldOtherwiseBeTrashed() async throws {
+        let archive = root.appending(path: "App.ipa")
+        try Data(count: 4_096).write(to: archive)
+        let trashMover = RecordingTrashMover()
+        let service = FileManagerCleanupService(trashMover: trashMover)
+        XCTAssertEqual(CleanupMethodResolver.live.method(for: archive), .moveToTrash)
+
+        let result = await service.skippingTrash.delete(urls: [archive])
+
+        XCTAssertEqual(result.deletedCount(using: .deletePermanently), 1)
+        XCTAssertTrue(trashMover.movedURLs.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: archive.path))
+    }
+
     private func makeTreeWritable(_ url: URL) {
         guard let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil) else {
             return

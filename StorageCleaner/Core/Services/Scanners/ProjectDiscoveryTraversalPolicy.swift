@@ -29,6 +29,18 @@ enum ProjectDiscoveryTraversalPolicy {
     /// Non-generated Home folders that never hold maintained projects.
     private static let homeOnlySkippedDirectoryNames: Set<String> = [".Trash"]
 
+    /// `true` for anything inside a folder that holds installed software or app data rather than
+    /// the user's projects: `~/Library`, `~/Applications`, and hidden folders directly in Home.
+    /// The `node_modules` inside `~/.vscode/extensions/…` *is* the extension; nothing reinstalls
+    /// it, so cleanup must never treat it as a project's dependencies.
+    static func isToolInstallation(_ url: URL, home: URL = UserHomeDirectory.url) -> Bool {
+        let homeComponents = home.standardizedFileURL.pathComponents
+        let components = url.standardizedFileURL.pathComponents
+        guard components.count > homeComponents.count, components.starts(with: homeComponents) else { return false }
+        let topLevel = components[homeComponents.count]
+        return topLevel.hasPrefix(".") || topLevel == "Library" || topLevel == "Applications"
+    }
+
     /// Path-only Home-search pruning: no filesystem access. Callers then read
     /// the directory once and apply `isFlutterSDKCheckout(_:contents:fileManager:)`.
     static func shouldSkipHomeSearch(at directory: URL) -> Bool {
@@ -37,6 +49,7 @@ enum ProjectDiscoveryTraversalPolicy {
             || homeOnlySkippedDirectoryNames.contains(name)
             || isLibraryDataDirectory(directory)
             || isToolchainCacheDirectory(directory)
+            || AppleManagedLibraries.isLibrary(directory)
     }
 
     /// Path-only component pruning; pair with `isFlutterSDKCheckout` after

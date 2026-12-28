@@ -5,12 +5,21 @@ struct AppShellView: View {
     @Bindable var subscriptionController: SubscriptionController
     @State var selection: SidebarItem? = .section(.overview)
     @State var detailPath = NavigationPath()
-    @State private var pendingSwitch: PendingSidebarSwitch?
+    @State var screens: ScreenModels
     @State private var isSidebarExpanded = true
     @Environment(\.accessibilityReduceMotion)
     private var reduceMotion
     @AppStorage("showReviewItems")
     var showReviewItems = true
+
+    init(viewModel: DashboardViewModel, subscriptionController: SubscriptionController) {
+        self.viewModel = viewModel
+        self.subscriptionController = subscriptionController
+        _screens = State(initialValue: ScreenModels(
+            permissionHandler: viewModel.permissionHandler,
+            emulatorService: viewModel.emulatorService
+        ))
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -36,24 +45,10 @@ struct AppShellView: View {
             }
             route(to: finding)
         }
-        .onChange(of: viewModel.phase.navigationIdentity) { oldValue, newValue in
+        .onChange(of: sectionPhase.navigationIdentity) { oldValue, newValue in
             if oldValue == "scanning", newValue != "scanning" {
                 resetDetailNavigation()
             }
-        }
-        .sheet(item: $pendingSwitch) { pending in
-            StopScanConfirmationSheet(
-                originSection: pending.originTitle,
-                destinationSection: pending.destinationTitle,
-                onConfirm: {
-                    if viewModel.isScanning {
-                        viewModel.cancelScan()
-                    }
-                    selection = pending.destination
-                    pendingSwitch = nil
-                },
-                onCancel: { pendingSwitch = nil }
-            )
         }
         .sheet(item: paywallBinding) { trigger in
             PaywallSheet(
@@ -80,15 +75,15 @@ private extension AppShellView {
     @ViewBuilder var sidebarColumn: some View {
         if isSidebarExpanded {
             SidebarView(
-                selection: selectionBinding,
-                isScanning: viewModel.isScanning,
+                selection: $selection,
+                scanProgress: viewModel.isScanning ? viewModel.progress : nil,
                 isDockerInstalled: viewModel.dockerService.isInstalled
             )
             .frame(width: 240)
         } else {
             MiniSidebarView(
-                selection: selectionBinding,
-                isScanning: viewModel.isScanning,
+                selection: $selection,
+                scanProgress: viewModel.isScanning ? viewModel.progress : nil,
                 isDockerInstalled: viewModel.dockerService.isInstalled
             )
         }
@@ -108,12 +103,13 @@ private extension AppShellView {
                             )
                         case .section(.apps):
                             AppsView(
+                                viewModel: screens.apps,
                                 canUseProActions: viewModel.canCleanup,
-                                onRequirePro: { _ = viewModel.gateFileAction() },
-                                permissionHandler: viewModel.permissionHandler
+                                onRequirePro: { _ = viewModel.gateFileAction() }
                             )
                         case .section(.projectActivity):
                             ProjectActivityView(
+                                viewModel: screens.projects,
                                 canUseProActions: viewModel.canCleanup,
                                 onRequirePro: { _ = viewModel.gateFileAction() },
                                 permissionHandler: viewModel.permissionHandler
@@ -132,10 +128,7 @@ private extension AppShellView {
                             )
                         case .section(.simulatorsEmulators):
                             EmulatorsView(
-                                viewModel: EmulatorsViewModel(
-                                    service: viewModel.emulatorService,
-                                    permissionHandler: viewModel.permissionHandler
-                                ),
+                                viewModel: screens.emulators,
                                 canUseProActions: viewModel.canCleanup,
                                 onRequirePro: { _ = viewModel.gateFileAction() },
                                 onCleanupComplete: { result, images in
@@ -225,48 +218,32 @@ private extension AppShellView {
     }
 }
 
-// MARK: - Selection binding
+// MARK: - Section state
 
-extension AppShellView {
-    /// Selection binding that intercepts changes when a scan is in progress.
-    /// Same-section clicks pass through; any other click while scanning
-    /// routes to a confirmation sheet instead of switching directly.
-    fileprivate var selectionBinding: Binding<SidebarItem?> {
-        Binding(
-            get: { selection },
-            set: { newValue in
-                guard let newValue else {
-                    selection = newValue
-                    return
-                }
-                if !viewModel.isScanning || newValue == selection {
-                    selection = newValue
-                    return
-                }
-                pendingSwitch = PendingSidebarSwitch(
-                    origin: selection,
-                    destination: newValue
-                )
-            }
-        )
+private extension AppShellView {
+    var section: AppSection? { selection?.section }
+
+    /// The scan state of the screen on display. Screens that load their own data stay as they are
+    /// while a scan runs or finishes.
+    var sectionPhase: ScanPhase {
+        switch section {
+        case .overview, .none:
+            viewModel.phase
+        case .apps, .projectActivity, .docker, .simulatorsEmulators, .cleanupHistory, .settings:
+            .idle
+        case .developerStorage:
+            viewModel.phase(for: DeveloperDomains.kinds)
+        case .duplicates:
+            viewModel.phase(for: DuplicateMediaFilter.all.kinds)
+        case .aiModels, .largeFiles, .largeFolders, .cliPrograms, .screenshotsAndRecordings, .leftovers,
+             .systemJunk:
+            viewModel.phase(for: section?.filterKinds ?? [])
+        }
     }
 
-    fileprivate var section: AppSection? { selection?.section }
-
-    fileprivate var detailNavigationID: String {
-        "\(section?.rawValue ?? "none").\(viewModel.phase.navigationIdentity)"
+    var detailNavigationID: String {
+        "\(section?.rawValue ?? "none").\(sectionPhase.navigationIdentity)"
     }
-}
-
-/// Intermediate state for a sidebar switch that needs user confirmation
-/// because a scan is currently running.
-private struct PendingSidebarSwitch: Identifiable {
-    let origin: SidebarItem?
-    let destination: SidebarItem
-    var id: String { destination.id }
-
-    var originTitle: String { origin?.section.title ?? "Overview" }
-    var destinationTitle: String { destination.section.title }
 }
 
 // MARK: - ScanPhase identity

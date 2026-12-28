@@ -1,32 +1,13 @@
 import SwiftUI
 
 struct AppsView: View {
+    let viewModel: AppsViewModel
     var canUseProActions = true
     var onRequirePro: () -> Void = {}
-    private let permissionHandler: (any StoragePermissionHandling)?
 
-    @State private var apps: [AppItem] = []
-    @State private var isLoading = true
     @State private var searchText = ""
     @State private var sortOption: SortOption = .sizeDesc
     @State private var appToDelete: AppItem?
-    @State private var loadTask: Task<Void, Never>?
-    @State private var applicationsAccessRequired = false
-    @Environment(\.accessibilityReduceMotion)
-    private var reduceMotion
-
-    private let inventoryService: AppInventoryService
-
-    init(
-        canUseProActions: Bool = true,
-        onRequirePro: @escaping () -> Void = {},
-        permissionHandler: (any StoragePermissionHandling)? = nil
-    ) {
-        self.canUseProActions = canUseProActions
-        self.onRequirePro = onRequirePro
-        self.permissionHandler = permissionHandler
-        self.inventoryService = AppInventoryService(permissionHandler: permissionHandler)
-    }
 
     enum SortOption: String, CaseIterable {
         case sizeDesc = "Largest First"
@@ -36,7 +17,7 @@ struct AppsView: View {
     }
 
     private var filteredApps: [AppItem] {
-        let list = apps
+        let list = viewModel.apps
         let searched: [AppItem]
         if searchText.isEmpty {
             searched = list
@@ -49,37 +30,28 @@ struct AppsView: View {
         return sortedApps(from: searched)
     }
 
-    private var totalSize: Int64 {
-        apps.reduce(0) { $0 + $1.sizeBytes }
-    }
-
     var body: some View {
         Group {
-            if isLoading {
-                loadingView
-            } else if apps.isEmpty {
-                if applicationsAccessRequired {
-                    applicationsAccessState
-                } else {
-                    emptyState
-                }
-            } else {
-                appList
+            switch viewModel.state {
+            case .loading: loadingView
+            case .permissionRequired: applicationsAccessState
+            case .stopped: ScanStoppedView(action: viewModel.rescan)
+            case .loaded where viewModel.apps.isEmpty: emptyState
+            case .loaded: appList
             }
         }
         .navigationTitle("Applications")
-        .navigationSubtitle("\(apps.count) apps installed")
+        .navigationSubtitle(viewModel.apps.isEmpty ? "" : "\(viewModel.apps.count) apps installed")
         .accessibilityIdentifier("applications-root")
         .toolbar {
             toolbarContent
         }
-        .onAppear { startLoadingApps() }
-        .onDisappear { cancelLoadingApps() }
+        .onAppear { viewModel.refresh() }
         .sheet(item: $appToDelete) { app in
             DeleteAppConfirmationSheet(
                 app: app,
                 onUninstall: {
-                    try await uninstallApp(app)
+                    try await viewModel.uninstall(app)
                 },
                 onCancel: { appToDelete = nil }
             )
@@ -104,7 +76,7 @@ struct AppsView: View {
 
         ToolbarItem {
             Button {
-                startLoadingApps()
+                viewModel.rescan()
             } label: {
                 Image(systemName: "arrow.clockwise")
                     .accessibilityHidden(true)
@@ -139,7 +111,7 @@ struct AppsView: View {
                     tint: AppTheme.violet
                 )
             ],
-            cancelAction: cancelLoadingApps
+            cancelAction: viewModel.stop
         )
     }
 
@@ -172,7 +144,7 @@ struct AppsView: View {
                         ForEach(filteredApps) { app in
                             AppRowView(
                                 app: app,
-                                onReveal: { inventoryService.revealInFinder(app) },
+                                onReveal: { viewModel.revealInFinder(app) },
                                 onUninstall: { requestUninstall(app) },
                                 canUseProActions: canUseProActions
                             )
@@ -194,64 +166,25 @@ struct AppsView: View {
             systemImage: "lock.app.dashed",
             tint: AppTheme.accent,
             actionTitle: "Grant Applications Access",
-            action: requestApplicationsAccess
+            action: viewModel.rescan
         )
     }
 
     private var statsBar: some View {
         HStack(spacing: 12) {
-            Text("Total: \(StorageFormatting.bytes(totalSize))")
+            Text("Total: \(StorageFormatting.bytes(viewModel.totalBytes))")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
             Spacer()
 
-            Text("\(filteredApps.count) of \(apps.count) apps")
+            Text("\(filteredApps.count) of \(viewModel.apps.count) apps")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
         .background(.regularMaterial)
-    }
-
-    private func loadApps() async {
-        isLoading = true
-        if let permissionHandler,
-           !permissionHandler.requestApplicationsFolderAccess(
-               for: URL(fileURLWithPath: "/Applications", isDirectory: true)
-           ) {
-            applicationsAccessRequired = true
-            isLoading = false
-            loadTask = nil
-            return
-        }
-        applicationsAccessRequired = false
-        let found = await inventoryService.scanInstalledApps()
-        guard !Task.isCancelled else { return }
-        apps = found
-        isLoading = false
-        loadTask = nil
-    }
-
-    private func startLoadingApps() {
-        loadTask?.cancel()
-        loadTask = Task { await loadApps() }
-    }
-
-    private func cancelLoadingApps() {
-        loadTask?.cancel()
-        loadTask = nil
-        isLoading = false
-    }
-
-    private func requestApplicationsAccess() {
-        startLoadingApps()
-    }
-
-    private func uninstallApp(_ app: AppItem) async throws {
-        try await inventoryService.uninstallApp(app)
-        apps.removeAll { $0.id == app.id }
     }
 
     private func requestUninstall(_ app: AppItem) {

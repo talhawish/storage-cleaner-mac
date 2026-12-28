@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Finds Android Studio's regenerable storage whose folder names change over time: the versioned
@@ -13,7 +14,9 @@ enum AndroidStudioCacheDiscovery {
     private static let snapshotsFolderName = "snapshots"
     private static let avdExtension = "avd"
     /// Written by the emulator while it runs and removed when it exits.
-    private static let runningLockFileNames = ["hardware-qemu.ini.lock", "multiinstance.lock"]
+    private static let runningLockFileName = "hardware-qemu.ini.lock"
+    /// Locked by a running emulator, but left on disk after it exits.
+    private static let sharedLockFileName = "multiinstance.lock"
 
     /// Every existing Android Studio cache folder and stopped emulator's snapshots folder.
     static func discover(
@@ -47,8 +50,25 @@ enum AndroidStudioCacheDiscovery {
             && avd.deletingLastPathComponent().matchesFilesystemURL(avdRoot)
     }
 
-    private static func isRunning(_ avd: URL, fileManager: FileManager) -> Bool {
-        runningLockFileNames.contains { fileManager.fileExists(atPath: avd.appending(path: $0).path) }
+    /// `true` while an emulator has the device open.
+    static func isRunning(_ avd: URL, fileManager: FileManager) -> Bool {
+        fileManager.fileExists(atPath: avd.appending(path: runningLockFileName).path)
+            || isLockHeld(avd.appending(path: sharedLockFileName))
+    }
+
+    /// Whether another process holds a lock on `file`. A lock file that can't be opened counts as
+    /// held; one that doesn't exist does not.
+    private static func isLockHeld(_ file: URL) -> Bool {
+        let descriptor = open(file.path, O_RDONLY | O_CLOEXEC)
+        guard descriptor >= 0 else { return errno != ENOENT }
+        defer { close(descriptor) }
+        guard flock(descriptor, LOCK_SH | LOCK_NB) == 0 else { return true }
+        flock(descriptor, LOCK_UN)
+        var request = Darwin.flock()
+        request.l_type = Int16(F_WRLCK)
+        request.l_whence = Int16(SEEK_SET)
+        guard fcntl(descriptor, F_GETLK, &request) == 0 else { return true }
+        return request.l_type != Int16(F_UNLCK)
     }
 
     private static func subdirectories(of root: URL, fileManager: FileManager) -> [URL] {

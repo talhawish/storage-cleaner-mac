@@ -39,11 +39,12 @@ struct OrphanDirectoryResolver: Sendable {
             guard values.isSymbolicLink != true else {
                 return nil
             }
-            guard DirectoryAccessProbe.state(of: url) == .accessible else { return nil }
-            guard cleanupEligibility.contains(url) else { return nil }
             let name = url.lastPathComponent
             guard !name.isEmpty, !name.hasPrefix(".") else { return nil }
-            return catalog.ownsLibraryEntry(named: name) ? nil : url
+            guard cleanupEligibility.contains(url), !catalog.ownsLibraryEntry(named: name) else { return nil }
+            // Last, because it opens the folder: macOS asks the user about every other app's data
+            // the scan opens, so only folders that could really be offered are worth that.
+            return DirectoryAccessProbe.state(of: url) == .accessible ? url : nil
         }
 
         return Array(

@@ -19,4 +19,15 @@ enum QuickCleanSummaryFormatter {
         }
         return parts.joined(separator: " · ")
     }
+
+    /// What the change in free space means. Points at the Trash only when something is waiting in it.
+    static func diskImpact(freeBytesDelta delta: Int64, trashedBytes: Int64) -> String {
+        if delta > 0 {
+            return "+\(StorageFormatting.bytes(delta)) available now"
+        }
+        if trashedBytes > 0 {
+            return "Empty the Trash to free \(StorageFormatting.bytes(trashedBytes))"
+        }
+        return "macOS may take a moment to show the freed space"
+    }
 }

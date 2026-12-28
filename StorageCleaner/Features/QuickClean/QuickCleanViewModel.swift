@@ -21,19 +21,7 @@ final class QuickCleanViewModel {
         case needsAccess
     }
 
-    /// Live progress reported by the scanner. The view uses this to render a "Scanning N of M
-    /// categories" copy during the scan.
-    struct Progress: Equatable {
-        var completedCategories: Int = 0
-        var totalCategories: Int = 0
-
-        var fraction: Double {
-            guard totalCategories > 0 else { return 0 }
-            return min(1, Double(completedCategories) / Double(totalCategories))
-        }
-
-        var isIndeterminate: Bool { totalCategories == 0 }
-    }
+    typealias Progress = QuickCleanScanner.Progress
 
     /// With more populated categories than this the review list starts collapsed, so every
     /// category header (and its total) fits on screen before any item list.
@@ -44,6 +32,8 @@ final class QuickCleanViewModel {
     private(set) var scan: QuickCleanScan = QuickCleanScan(categories: [])
     private(set) var selection: Set<QuickCleanTarget> = []
     private(set) var expandedCategoryIDs: Set<String> = []
+    /// How far the running cleanup is; `nil` until the first item is handled.
+    private(set) var cleanupProgress: CleanupProgress?
     private(set) var lastOutcome: QuickCleanOutcome?
     /// Human-readable summary of why items could not be cleaned. `nil` when the last cleanup had
     /// no failures.
@@ -54,13 +44,18 @@ final class QuickCleanViewModel {
     private(set) var freeBytesAtEnd: Int64?
 
     private let scanner: QuickCleanScanner
-    private let onClean: @MainActor (QuickCleanRequest) async -> QuickCleanOutcome
+    typealias CleanHandler = @MainActor (
+        QuickCleanRequest,
+        @escaping CleanupProgressHandler
+    ) async -> QuickCleanOutcome
+
+    private let onClean: CleanHandler
     private let volumeProvider: @MainActor () async -> Int64?
     private var scanTask: Task<Void, Never>?
 
     init(
         scanner: QuickCleanScanner = QuickCleanScanner(),
-        onClean: @escaping @MainActor (QuickCleanRequest) async -> QuickCleanOutcome,
+        onClean: @escaping CleanHandler,
         volumeProvider: @escaping @MainActor () async -> Int64? = { nil }
     ) {
         self.scanner = scanner
@@ -82,16 +77,28 @@ final class QuickCleanViewModel {
         scan.populatedCategories
     }
 
+    /// What the user's Settings include in Quick Clean, biggest first.
+    var enabledCategories: [QuickCleanCategory] {
+        populatedCategories.filter(\.isEnabled).sorted { $0.bytes > $1.bytes }
+    }
+
+    /// Everything else the scan found, biggest first. Listed so big wins aren't hidden behind
+    /// Settings, but never selected for the user.
+    var otherCategories: [QuickCleanCategory] {
+        populatedCategories.filter { !$0.isEnabled }.sorted { $0.bytes > $1.bytes }
+    }
+
     var hasSelection: Bool { !selection.isEmpty }
 
     /// The selection split into what the cleanup service removes and what tools run.
-    var selectedRequest: QuickCleanRequest {
+    func selectedRequest(skippingTrash: Bool = false) -> QuickCleanRequest {
         let items = scan.selectedItems(in: selection)
         return QuickCleanRequest(
             urls: items.compactMap(\.url).sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending },
             actions: items.compactMap { item in
                 item.target.action.map { QuickCleanActionRequest(action: $0, estimatedBytes: item.bytes) }
-            }
+            },
+            skipsTrash: skippingTrash
         )
     }
 
@@ -114,10 +121,8 @@ final class QuickCleanViewModel {
 
         scanTask = Task { [weak self] in
             guard let scanner = self?.scanner else { return }
-            let result = await scanner.scan { completed, total in
-                await MainActor.run {
-                    self?.progress = Progress(completedCategories: completed, totalCategories: total)
-                }
+            let result = await scanner.scan { progress in
+                await MainActor.run { self?.progress = progress }
             }
             guard !Task.isCancelled else { return }
             self?.handleScanComplete(result)
@@ -129,19 +134,28 @@ final class QuickCleanViewModel {
         scanTask = nil
     }
 
-    func performCleanup() {
-        let request = selectedRequest
+    /// `skippingTrash` is the confirmation's choice to delete everything for good.
+    func performCleanup(skippingTrash: Bool = false) {
+        let request = selectedRequest(skippingTrash: skippingTrash)
         guard !request.isEmpty else { return }
         phase = .cleaning
         failureMessage = nil
+        cleanupProgress = nil
 
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let outcome = await onClean(request)
+            let outcome = await onClean(request, progressHandler())
             lastOutcome = outcome
             freeBytesAtEnd = await volumeProvider()
             failureMessage = Self.failureSummary(for: outcome)
             phase = .success
+        }
+    }
+
+    /// Progress arrives from the cleanup service's own threads.
+    private func progressHandler() -> CleanupProgressHandler {
+        { [weak self] progress in
+            Task { @MainActor in self?.cleanupProgress = progress }
         }
     }
 
@@ -159,8 +173,14 @@ final class QuickCleanViewModel {
         }
     }
 
+    /// Selects everything found except what a running program is using.
     func selectAll() {
-        selection = Set(scan.allItems.map(\.target))
+        selection = scan.categories.reduce(into: []) { $0.formUnion($1.bulkSelectableTargets) }
+    }
+
+    /// Back to what the scan selected: safe items of the options that are on in Settings.
+    func selectRecommended() {
+        selection = scan.categories.reduce(into: []) { $0.formUnion($1.preselectedTargets) }
     }
 
     func deselectAll() {
@@ -168,21 +188,20 @@ final class QuickCleanViewModel {
     }
 
     func toggleCategory(_ category: QuickCleanCategory) {
-        let targets = Set(category.items.map(\.target))
         if isCategoryFullySelected(category) {
-            selection.subtract(targets)
+            selection.subtract(category.items.map(\.target))
         } else {
-            selection.formUnion(targets)
+            selection.formUnion(category.bulkSelectableTargets)
         }
     }
 
+    /// `true` when everything the category's checkbox can select is selected.
     func isCategoryFullySelected(_ category: QuickCleanCategory) -> Bool {
-        !category.items.isEmpty && category.items.allSatisfy { selection.contains($0.target) }
+        !category.isEmpty && category.bulkSelectableTargets.isSubset(of: selection)
     }
 
     func isCategoryPartiallySelected(_ category: QuickCleanCategory) -> Bool {
-        let hits = category.items.filter { selection.contains($0.target) }.count
-        return hits > 0 && hits < category.items.count
+        !isCategoryFullySelected(category) && category.items.contains { selection.contains($0.target) }
     }
 
     // MARK: - Expansion
@@ -218,7 +237,8 @@ final class QuickCleanViewModel {
         scan = result
         progress = Progress(
             completedCategories: result.categories.count,
-            totalCategories: result.categories.count
+            totalCategories: result.categories.count,
+            foundBytes: result.totalBytes
         )
         if result.accessDenied {
             selection = []
@@ -231,8 +251,8 @@ final class QuickCleanViewModel {
             phase = .success
             return
         }
-        // Only safe categories are preselected; review-first ones wait for an explicit choice.
-        selection = Set(populated.filter { $0.safety == .safe }.flatMap(\.items).map(\.target))
+        // Review-first items and items in use wait for an explicit choice.
+        selectRecommended()
         expandedCategoryIDs = populated.count <= Self.expandAllCategoryLimit ? Set(populated.map(\.id)) : []
         phase = .review
     }

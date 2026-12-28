@@ -141,7 +141,7 @@ struct ScannerLoaderRow: View {
 
     private var statusText: String {
         if item.itemsScanned > 0 {
-            return "\(StorageFormatting.items(item.itemsScanned)) items · \(item.message)"
+            return "\(StorageFormatting.items(item.itemsScanned)) checked · \(item.message)"
         }
         return item.message
     }

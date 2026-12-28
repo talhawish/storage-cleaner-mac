@@ -31,6 +31,12 @@ struct CleanupMethodResolver: Sendable {
         deletesRegenerableItemsPermanently: { CleanupPreferences.deletesRegenerableItemsPermanently }
     )
 
+    /// Deletes everything right away, for a cleanup whose confirmation asked to skip the Trash.
+    static let skippingTrash = CleanupMethodResolver(
+        deletesRegenerableItemsPermanently: { true },
+        isRegenerable: { _ in true }
+    )
+
     func method(for url: URL) -> CleanupMethod {
         // Something already in the Trash can only be removed permanently.
         if Self.isInTrash(url) {

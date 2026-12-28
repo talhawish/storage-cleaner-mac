@@ -14,6 +14,8 @@ import SwiftUI
 struct ScanningLoaderView: View {
     let title: String
     let subtitle: String
+    /// Extra help shown under the header, for example when the scan seems to be waiting.
+    let notice: String?
     let progress: Double?
     let currentLocation: String?
     let scannedItemCount: Int
@@ -27,6 +29,7 @@ struct ScanningLoaderView: View {
     init(
         title: String,
         subtitle: String,
+        notice: String? = nil,
         progress: Double? = nil,
         currentLocation: String? = nil,
         scannedItemCount: Int = 0,
@@ -37,6 +40,7 @@ struct ScanningLoaderView: View {
     ) {
         self.title = title
         self.subtitle = subtitle
+        self.notice = notice
         self.progress = progress
         self.currentLocation = currentLocation
         self.scannedItemCount = scannedItemCount
@@ -50,14 +54,25 @@ struct ScanningLoaderView: View {
 
     var body: some View {
         VStack(spacing: 28) {
-            VStack(spacing: 28) {
+            VStack(spacing: 20) {
                 ScanningProgressRing(progress: progress, tint: tint)
                     .frame(width: 180, height: 180)
 
                 header
                     .accessibilityElement(children: .combine)
 
+                if let notice {
+                    Label(notice, systemImage: "hand.raised.fill")
+                        .font(.callout)
+                        .foregroundStyle(AppTheme.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("scan-quiet-notice")
+                }
+
                 infoChips
+
+                // Above the list, which can be longer than the window.
+                cancelButton
             }
             .frame(maxWidth: 560)
 
@@ -67,8 +82,6 @@ struct ScanningLoaderView: View {
                     .frame(maxWidth: .infinity)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
-
-            cancelButton
         }
         .frame(maxWidth: .infinity)
         .opacity(appearProgress)
@@ -148,19 +161,16 @@ struct ScanningLoaderView: View {
     }
 
     /// A single scanner sits as one centred card so it doesn't look lonely
-    /// stretched across a wide window. Two or more flow into a responsive,
-    /// centred grid that wraps and centres every row — including a partial
-    /// last row of 3 items on a 2-column layout.
+    /// stretched across a wide window. Two or more share a grid of equal columns.
     @ViewBuilder private var scannerList: some View {
         if scanners.count == 1 {
             ScannerLoaderRow(item: scanners[0])
                 .frame(maxWidth: 360)
                 .frame(maxWidth: .infinity, alignment: .center)
         } else {
-            CenteredFlowLayout(spacing: 12) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 12)], spacing: 12) {
                 ForEach(scanners) { item in
                     ScannerLoaderRow(item: item)
-                        .frame(minWidth: 220)
                 }
             }
         }

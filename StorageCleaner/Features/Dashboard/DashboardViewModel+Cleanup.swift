@@ -47,14 +47,17 @@ extension DashboardViewModel {
     /// volume snapshot. When `surfacingFailure` is `true` (the default), a partial or total
     /// failure raises `cleanupFailure` so `AppShellView` presents the app-wide failure sheet.
     /// Pass `false` only when the caller surfaces failures itself (System Junk, Quick Clean).
-    /// Pass `announcingSuccess: false` only when the caller shows its own success summary.
+    /// Pass `announcingSuccess: false` only when the caller shows its own success summary, and
+    /// `skippingTrash: true` only when the user confirmed that nothing goes to the Trash.
     func deleteFiles(
         _ urls: [URL],
         surfacingFailure: Bool = true,
         announcingSuccess: Bool = true,
+        skippingTrash: Bool = false,
         progress: CleanupProgressHandler? = nil
     ) async -> CleanupResult {
         guard gateCleanup() else { return .empty }
+        let cleanupService = skippingTrash ? cleanupService.skippingTrash : cleanupService
         let access = permissionHandler.beginHomeFolderAccess()
         defer { access?.stop() }
         let precomputedBytes = precomputedCleanupBytes(for: urls)
@@ -122,7 +125,7 @@ extension DashboardViewModel {
         guard !removedImages.isEmpty else { return }
 
         let deletedItems = removedImages.compactMap { image -> DeletedItem? in
-            guard case let .trashDirectory(url) = image.removal else { return nil }
+            guard let url = image.trashDirectoryURL else { return nil }
             return DeletedItem(originalURL: url, bytesReclaimed: image.bytes)
         }
         lastCleanupResult = CleanupResult(
@@ -235,7 +238,10 @@ extension DashboardViewModel {
         return bytesByURL
     }
 
-    private func pruneSnapshot(reclaimedBytesByURL: [URL: Int64]) {
+    func pruneSnapshot(reclaimedBytesByURL: [URL: Int64]) {
+        if isScanning {
+            removedDuringScan.merge(reclaimedBytesByURL) { current, _ in current }
+        }
         guard let currentSnapshot = snapshot, !reclaimedBytesByURL.isEmpty else { return }
         let deletedPaths = Set(reclaimedBytesByURL.keys.map(\.normalizedFilesystemPath))
         let updatedFindings = currentSnapshot.findings.compactMap { finding in
@@ -251,7 +257,7 @@ extension DashboardViewModel {
     private func recordEmulatorCleanupAudit(_ images: [EmulatorImage]) {
         guard let historyStore else { return }
         let grouped = Dictionary(grouping: images) { image in
-            emulatorStorageKind(for: image)
+            Self.storageKind(for: image)
         }
         let entries = grouped.keys.sorted { $0.rawValue < $1.rawValue }.map { kind in
             let images = grouped[kind, default: []]
@@ -266,13 +272,13 @@ extension DashboardViewModel {
         historyStore.recordCleanupActions(entries, disk: currentScanDiskSnapshot())
     }
 
-    private func emulatorStorageKind(for image: EmulatorImage) -> StorageFindingKind {
+    static func storageKind(for image: EmulatorImage) -> StorageFindingKind {
         switch image.platform {
         case .appleSimulator, .simulatorDevices:
             .xcodeArtifacts
         case .iosDeviceSupport:
             .iosDeviceSupport
-        case .androidEmulator:
+        case .androidEmulator, .androidVirtualDevice:
             .androidStudioArtifacts
         }
     }

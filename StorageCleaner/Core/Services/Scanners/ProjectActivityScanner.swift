@@ -30,7 +30,7 @@ actor ProjectActivityScanner {
         let depth = maxDepth
         let minimumSize = minimumProjectSize
         guard let handler = permissionHandler else {
-            return Self.run(paths: paths, maxDepth: depth, minimumProjectSize: minimumSize)
+            return await Self.run(paths: paths, maxDepth: depth, minimumProjectSize: minimumSize)
         }
         return await handler.withHomeFolderAccess { access in
             guard access != nil else {
@@ -38,31 +38,50 @@ actor ProjectActivityScanner {
                     projects: [], scannedAt: .now, scanDuration: 0, accessDenied: true
                 )
             }
-            return Self.run(paths: paths, maxDepth: depth, minimumProjectSize: minimumSize)
+            return await Self.run(paths: paths, maxDepth: depth, minimumProjectSize: minimumSize)
         }
     }
 
     // MARK: - Static non-isolated scan (callable from withHomeFolderAccess)
 
-    private static func run(paths: [URL], maxDepth: Int, minimumProjectSize: Int64) -> ProjectActivitySnapshot {
+    /// A detected project, before the expensive pass that measures its files.
+    private struct Candidate: Sendable {
+        let directory: URL
+        let technology: ProjectTechnology
+        let contents: ProjectDirectoryContents
+    }
+
+    private static func run(paths: [URL], maxDepth: Int, minimumProjectSize: Int64) async -> ProjectActivitySnapshot {
         let fileMgr = FileManager.default
         let start = Date.now
-        var projects: [ProjectInfo] = []
+        var candidates: [Candidate] = []
         var seen = Set<String>()
 
         let existingRoots = paths.filter { fileMgr.fileExists(atPath: $0.path) }
         for root in nonOverlappingSearchRoots(existingRoots) {
             guard !Task.isCancelled else { break }
-            for project in walk(
-                root,
-                maxDepth: maxDepth,
-                minimumProjectSize: minimumProjectSize,
-                fileMgr: fileMgr
-            ) {
-                let key = project.path.standardizedFileURL.path
-                if seen.insert(key).inserted {
-                    projects.append(project)
+            candidates += walk(root, maxDepth: maxDepth, fileMgr: fileMgr).filter {
+                seen.insert($0.directory.standardizedFileURL.path).inserted
+            }
+        }
+
+        // Finding projects is quick; measuring one reads every file in it. Projects never overlap,
+        // so they are measured side by side instead of making the whole scan wait on each in turn.
+        let projects = await withTaskGroup(of: ProjectInfo?.self) { group in
+            for candidate in candidates {
+                group.addTask {
+                    guard !Task.isCancelled else { return nil }
+                    return build(
+                        at: candidate.directory,
+                        technology: candidate.technology,
+                        contents: candidate.contents,
+                        minimumProjectSize: minimumProjectSize,
+                        fileMgr: .default
+                    )
                 }
+            }
+            return await group.reduce(into: [ProjectInfo]()) { projects, project in
+                if let project { projects.append(project) }
             }
         }
 
@@ -99,15 +118,13 @@ actor ProjectActivityScanner {
     private static func walk(
         _ dir: URL,
         maxDepth: Int,
-        minimumProjectSize: Int64,
         fileMgr: FileManager
-    ) -> [ProjectInfo] {
-        var found: [ProjectInfo] = []
+    ) -> [Candidate] {
+        var found: [Candidate] = []
         if let contents = ProjectDetector.directoryContents(at: dir, fileManager: fileMgr),
            let rootProject = project(
                at: dir,
                contents: contents,
-               minimumProjectSize: minimumProjectSize,
                fileManager: fileMgr
            ) {
             return [rootProject]
@@ -130,13 +147,13 @@ actor ProjectActivityScanner {
                 guard (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else {
                     return true
                 }
-                switch visit(item, minimumProjectSize: minimumProjectSize, fileManager: fileMgr) {
+                switch visit(item, fileManager: fileMgr) {
                 case .descend:
                     break
                 case .prune:
                     enumerator?.skipDescendants()
-                case let .project(info):
-                    found.append(info)
+                case let .project(candidate):
+                    found.append(candidate)
                     enumerator?.skipDescendants()
                 }
                 return true
@@ -149,14 +166,13 @@ actor ProjectActivityScanner {
     private enum DirectoryVisit {
         case descend
         case prune
-        case project(ProjectInfo)
+        case project(Candidate)
     }
 
     /// Path rules first (no I/O), then one directory listing shared by the
     /// Flutter SDK check and every project marker.
     private static func visit(
         _ directory: URL,
-        minimumProjectSize: Int64,
         fileManager: FileManager
     ) -> DirectoryVisit {
         if ProjectDiscoveryTraversalPolicy.shouldSkipHomeSearch(at: directory) {
@@ -172,33 +188,25 @@ actor ProjectActivityScanner {
         ) {
             return .prune
         }
-        guard let info = project(
+        guard let candidate = project(
             at: directory,
             contents: contents,
-            minimumProjectSize: minimumProjectSize,
             fileManager: fileManager
         ) else { return .descend }
-        return .project(info)
+        return .project(candidate)
     }
 
     private static func project(
         at directory: URL,
         contents: ProjectDirectoryContents,
-        minimumProjectSize: Int64,
         fileManager: FileManager
-    ) -> ProjectInfo? {
+    ) -> Candidate? {
         guard let technology = ProjectDetector.detect(
             at: directory,
             contents: contents,
             fileManager: fileManager
         ) else { return nil }
-        return build(
-            at: directory,
-            technology: technology,
-            contents: contents,
-            minimumProjectSize: minimumProjectSize,
-            fileMgr: fileManager
-        )
+        return Candidate(directory: directory, technology: technology, contents: contents)
     }
 
     private static func build(

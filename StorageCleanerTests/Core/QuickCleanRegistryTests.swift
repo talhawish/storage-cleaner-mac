@@ -14,7 +14,7 @@ final class QuickCleanRegistryTests: XCTestCase {
             switch option.source {
             case .paths, .aiModelStores:
                 XCTAssertFalse(option.paths.isEmpty, "\(option.id) has nothing to scan")
-            case .docker, .unavailableSimulators, .inactiveProjects:
+            case .docker, .unavailableSimulators, .simulatorsAndEmulators, .inactiveProjects, .projectBuildOutput:
                 XCTAssertTrue(option.paths.isEmpty, "\(option.id) must not also delete fixed folders")
             case .androidStudio:
                 break

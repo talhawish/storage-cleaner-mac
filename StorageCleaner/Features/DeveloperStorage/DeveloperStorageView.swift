@@ -20,13 +20,21 @@ struct DeveloperStorageView: View {
     /// own live discovery and sizing — surfacing the finding both ways would duplicate
     /// the same data and the section's per-version selection.
     private var developerFindings: [StorageFinding] {
-        let base = findings.filter { $0.kind != .runtimeVersions }
-        guard let selectedDomain else { return base }
-        return base.filter { $0.domain == selectedDomain }
+        visibleFindings
+            .filter { $0.kind != .runtimeVersions }
+            .sorted { $0.bytes > $1.bytes }
     }
 
-    private var totalSize: Int64 {
-        developerFindings.reduce(0) { $0 + $1.bytes }
+    /// Everything on screen, runtime versions included, so the window's total matches the
+    /// selected domain card.
+    private var visibleFindings: [StorageFinding] {
+        guard let selectedDomain else { return findings }
+        return findings.filter { $0.domain == selectedDomain }
+    }
+
+    private var subtitle: String {
+        let bytes = StorageFormatting.bytes(visibleFindings.reduce(0) { $0 + $1.bytes })
+        return visibleFindings.count == 1 ? "1 category · \(bytes)" : "\(visibleFindings.count) categories · \(bytes)"
     }
 
     private var title: String { selectedDomain?.title ?? "Developer Storage" }
@@ -66,7 +74,7 @@ struct DeveloperStorageView: View {
             }
         }
         .navigationTitle(title)
-        .navigationSubtitle("\(developerFindings.count) categories, \(StorageFormatting.bytes(totalSize))")
+        .navigationSubtitle(subtitle)
         .onChange(of: detectedDomains) { _, domains in
             guard let selectedDomain, !domains.contains(selectedDomain) else { return }
             self.selectedDomain = nil
@@ -119,11 +127,7 @@ struct DeveloperStorageView: View {
                 SectionHeader(
                     title: selectedDomain == nil ? "All developer artifacts" : title,
                     systemImage: symbolName
-                ) {
-                    Text(StorageFormatting.bytes(totalSize))
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
+                )
             }
 
             if shouldShowRuntimeVersionsSection {

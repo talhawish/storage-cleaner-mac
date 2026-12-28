@@ -7,16 +7,26 @@ enum QuickCleanAction: Hashable, Sendable {
     case dockerBuildCache
     /// `docker image prune --force`: untagged images no container uses.
     case dockerDanglingImages
-    /// `xcrun simctl delete <udid>` for a device whose runtime is gone.
-    case deleteSimulator(EmulatorImage)
+    /// Removes a simulator with `simctl`, or an Android virtual device with its folder.
+    case removeDevice(EmulatorImage)
 
     /// What happens to the space, shown in the review list and the confirmation.
     var effectDescription: String {
         switch self {
         case .dockerBuildCache: "Pruned by Docker · rebuilt on the next build"
         case .dockerDanglingImages: "Pruned by Docker · only untagged, unused layers"
-        case .deleteSimulator: "Deleted with simctl · re-creatable from Xcode"
+        case let .removeDevice(image): image.removal.effectDescription
         }
+    }
+
+    /// `true` when the action moves a folder to the Trash, where it still takes up space.
+    var movesToTrash: Bool {
+        device?.removal.isReversible ?? false
+    }
+
+    var device: EmulatorImage? {
+        guard case let .removeDevice(image) = self else { return nil }
+        return image
     }
 }
 
@@ -47,6 +57,9 @@ struct QuickCleanItem: Identifiable, Hashable, Sendable {
     let title: String
     /// Secondary line: the full path for files, the effect for actions.
     let detail: String
+    /// The program with files open in this item, if any. Such an item is never selected for the
+    /// user: removing a cache mid-build breaks the build.
+    var inUseBy: String?
 
     init(target: QuickCleanTarget, bytes: Int64, title: String, detail: String) {
         self.target = target
@@ -65,6 +78,12 @@ struct QuickCleanItem: Identifiable, Hashable, Sendable {
         )
     }
 
+    func withBytes(_ bytes: Int64) -> QuickCleanItem {
+        var copy = QuickCleanItem(target: target, bytes: bytes, title: title, detail: detail)
+        copy.inUseBy = inUseBy
+        return copy
+    }
+
     var id: QuickCleanTarget { target }
     var url: URL? { target.fileURL }
 }
@@ -80,7 +99,10 @@ struct QuickCleanCategory: Identifiable, Hashable, Sendable {
     let tint: Color
     let domain: StorageDomain
     let safety: CleanupSafety
-    let items: [QuickCleanItem]
+    private(set) var items: [QuickCleanItem]
+    /// Whether the option is on in Settings. Options that are off are still scanned and listed, so
+    /// nothing big stays hidden, but Quick Clean never selects them.
+    var isEnabled = true
 
     var bytes: Int64 {
         items.reduce(Int64(0)) { $0 + $1.bytes }
@@ -90,17 +112,23 @@ struct QuickCleanCategory: Identifiable, Hashable, Sendable {
 
     var isEmpty: Bool { items.isEmpty }
 
+    /// Items a "select all" may pick: the ones not in use, or all of them when every one is, so the
+    /// checkbox still does what the user clicks.
+    var bulkSelectableTargets: Set<QuickCleanTarget> {
+        let free = items.filter { $0.inUseBy == nil }
+        return Set((free.isEmpty ? items : free).map(\.target))
+    }
+
+    /// Items selected before the user has chosen anything.
+    var preselectedTargets: Set<QuickCleanTarget> {
+        guard isEnabled, safety == .safe else { return [] }
+        return Set(items.filter { $0.inUseBy == nil }.map(\.target))
+    }
+
     func replacingItems(_ items: [QuickCleanItem]) -> QuickCleanCategory {
-        QuickCleanCategory(
-            id: id,
-            name: name,
-            summary: summary,
-            icon: icon,
-            tint: tint,
-            domain: domain,
-            safety: safety,
-            items: items
-        )
+        var copy = self
+        copy.items = items
+        return copy
     }
 }
 
@@ -112,10 +140,13 @@ struct QuickCleanScan: Hashable, Sendable {
     /// access. The view surfaces this as an "Access required" state instead of an empty (and
     /// misleadingly clean) review list.
     let accessDenied: Bool
+    /// Projects whose build output was left out because they are being worked on.
+    let projectsInUse: [URL]
 
-    init(categories: [QuickCleanCategory], accessDenied: Bool = false) {
+    init(categories: [QuickCleanCategory], accessDenied: Bool = false, projectsInUse: [URL] = []) {
         self.categories = categories
         self.accessDenied = accessDenied
+        self.projectsInUse = projectsInUse
     }
 
     var allItems: [QuickCleanItem] {

@@ -105,9 +105,8 @@ struct SafeToDeleteView: View {
             Text("Safe to Delete")
                 .font(.largeTitle.bold())
             Text(
-                "Choose which categories are included in Quick Clean. "
-                    + "Items marked as safe can be removed without risk. "
-                    + "Items marked as review may include user-created files."
+                "Choose what leads the list in Quick Clean. Safe items that are on are selected for you. "
+                    + "Everything else it finds is still listed under “More you can free”, never selected."
             )
             .font(.title3)
             .foregroundStyle(.secondary)

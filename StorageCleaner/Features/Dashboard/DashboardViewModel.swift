@@ -31,7 +31,13 @@ final class DashboardViewModel {
     private var scanTask: Task<Void, Never>?
     private var scanStartTime: Date?
     private var pendingScanKinds: Set<StorageFindingKind>?
+    /// `nil` while a full scan runs, and when nothing is running.
     private var activeScanKinds: Set<StorageFindingKind>?
+    /// Categories a screen asked for while another targeted scan was running. They start next.
+    private var queuedScanKinds: Set<StorageFindingKind> = []
+    /// What cleanups removed while a scan was running. The scan may have measured those files
+    /// before they went, so its results are pruned with this list.
+    var removedDuringScan: [URL: Int64] = [:]
 
     private(set) var phase: ScanPhase = .idle
     private(set) var progress = 0.0
@@ -114,15 +120,10 @@ final class DashboardViewModel {
         scannedItemCount = 0
         scannerProgress = []
         activeScanKinds = nil
+        queuedScanKinds = []
+        removedDuringScan = [:]
         freeBytesAtScanStart = nil
-
-        if let snapshot, !snapshot.findings.isEmpty {
-            phase = .results
-        } else if snapshot != nil {
-            phase = .empty
-        } else {
-            phase = .idle
-        }
+        phase = settledPhase
     }
 
     private func beginScanning(for kinds: Set<StorageFindingKind>?) {
@@ -132,9 +133,10 @@ final class DashboardViewModel {
         scannedItemCount = 0
         scannerProgress = []
         activeScanKinds = kinds
+        removedDuringScan = [:]
         freeBytesAtScanStart = volumeSnapshot.isAvailable ? volumeSnapshot.freeBytes : 0
         if kinds == nil {
-            snapshot = nil
+            // The previous results stay until the new ones replace them, so cancelling loses nothing.
             selectedDomain = nil
             selectedFinding = nil
             staleTask?.cancel()
@@ -161,6 +163,7 @@ final class DashboardViewModel {
                 self.phase = .failed(message: "The scan stopped before it completed. Try scanning again.")
                 self.scanTask = nil
                 self.activeScanKinds = nil
+                self.queuedScanKinds = []
             }
         }
     }
@@ -198,16 +201,16 @@ final class DashboardViewModel {
                 duration: duration
             )
             self.snapshot = adjustedSnapshot
+            pruneSnapshot(reclaimedBytesByURL: removedDuringScan)
+            let finalSnapshot = self.snapshot ?? adjustedSnapshot
             scannedItemCount = adjustedSnapshot.scannedItemCount
             progress = 1
             if let activeScanKinds {
-                if lastCompletedScan != .full {
-                    lastCompletedScan = .targeted(activeScanKinds)
-                }
+                lastCompletedScan = lastCompletedScan.adding(activeScanKinds)
             } else {
                 lastCompletedScan = .full
             }
-            phase = adjustedSnapshot.findings.isEmpty ? .empty : .results
+            phase = settledPhase
             refreshStaleHints()
             refreshVolumeSnapshot()
             // Only full scans become history records; targeted re-scans refresh a subset in place.
@@ -216,15 +219,17 @@ final class DashboardViewModel {
                     totalBytes: volumeSnapshot.totalBytes,
                     freeBytes: freeBytesAtScanStart ?? volumeSnapshot.freeBytes
                 )
-                historyStore?.recordCompletedScan(adjustedSnapshot, disk: disk)
+                historyStore?.recordCompletedScan(finalSnapshot, disk: disk)
             }
             freeBytesAtScanStart = nil
             scanTask = nil
             activeScanKinds = nil
+            startQueuedScan()
         case let .failed(message):
             phase = .failed(message: message)
             scanTask = nil
             activeScanKinds = nil
+            queuedScanKinds = []
         }
     }
 
@@ -243,6 +248,37 @@ final class DashboardViewModel {
 extension DashboardViewModel {
     var isScanning: Bool {
         phase == .scanning
+    }
+
+    /// Whether every category is being scanned, not just the ones one screen asked for.
+    var isFullScanRunning: Bool {
+        isScanning && activeScanKinds == nil
+    }
+
+    /// What a screen showing `kinds` should present. A scan that covers none of them leaves the
+    /// screen as it was, so the rest of the app stays usable while something is being scanned.
+    func phase(for kinds: [StorageFindingKind]) -> ScanPhase {
+        guard isScanning, let activeScanKinds else { return phase }
+        return activeScanKinds.union(queuedScanKinds).isDisjoint(with: kinds) ? settledPhase : .scanning
+    }
+
+    /// `true` when a scan of `kinds` starts as soon as the running one is done.
+    func isQueued(_ kinds: [StorageFindingKind]) -> Bool {
+        guard let activeScanKinds else { return false }
+        return activeScanKinds.isDisjoint(with: kinds) && !queuedScanKinds.isDisjoint(with: kinds)
+    }
+
+    /// The phase the current results call for when no scan is running.
+    private var settledPhase: ScanPhase {
+        guard let snapshot else { return .idle }
+        return snapshot.findings.isEmpty ? .empty : .results
+    }
+
+    private func startQueuedScan() {
+        guard !queuedScanKinds.isEmpty else { return }
+        let kinds = queuedScanKinds
+        queuedScanKinds = []
+        startScan(kinds: Array(kinds))
     }
 
     var blockedPermissions: [StoragePermissionStatus] {
@@ -283,7 +319,12 @@ extension DashboardViewModel {
     }
 
     private func startScan(kinds: [StorageFindingKind]?) {
-        guard !isScanning else { return }
+        guard !isScanning else {
+            if let kinds, let activeScanKinds {
+                queuedScanKinds.formUnion(Set(kinds).subtracting(activeScanKinds))
+            }
+            return
+        }
         pendingScanKinds = kinds.map(Set.init)
         selectedFinding = nil
 

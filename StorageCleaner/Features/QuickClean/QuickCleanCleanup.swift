@@ -11,6 +11,8 @@ struct QuickCleanActionRequest: Hashable, Sendable {
 struct QuickCleanRequest: Sendable {
     let urls: [URL]
     let actions: [QuickCleanActionRequest]
+    /// The user asked for the space now: nothing goes to the Trash.
+    var skipsTrash = false
 
     var isEmpty: Bool { urls.isEmpty && actions.isEmpty }
 }
@@ -20,6 +22,8 @@ struct QuickCleanActionOutcome: Hashable, Sendable {
     let reclaimedBytes: Int64
     /// `nil` when the action succeeded.
     let failureMessage: String?
+    /// `.moveToTrash` when the space is only freed once the Trash is emptied.
+    var method: CleanupMethod = .deletePermanently
 
     var succeeded: Bool { failureMessage == nil }
 }
@@ -37,18 +41,22 @@ struct QuickCleanOutcome: Sendable {
     var cleanedCount: Int { files.deletedCount + succeededActions.count }
     var failedCount: Int { files.failedCount + failedActions.count }
 
-    /// Bytes free on disk now: permanently deleted files and every successful tool action.
-    var freedBytes: Int64 {
-        files.bytesReclaimed(using: .deletePermanently) + succeededActions.reduce(0) { $0 + $1.reclaimedBytes }
-    }
-
-    var freedCount: Int {
-        files.deletedCount(using: .deletePermanently) + succeededActions.count
-    }
+    /// Bytes free on disk now.
+    var freedBytes: Int64 { bytes(using: .deletePermanently) }
+    var freedCount: Int { count(using: .deletePermanently) }
 
     /// Bytes that only moved to the Trash and stay allocated until it is emptied.
-    var trashedBytes: Int64 { files.bytesReclaimed(using: .moveToTrash) }
-    var trashedCount: Int { files.deletedCount(using: .moveToTrash) }
+    var trashedBytes: Int64 { bytes(using: .moveToTrash) }
+    var trashedCount: Int { count(using: .moveToTrash) }
+
+    private func bytes(using method: CleanupMethod) -> Int64 {
+        files.bytesReclaimed(using: method)
+            + succeededActions.reduce(0) { $1.method == method ? $0 + $1.reclaimedBytes : $0 }
+    }
+
+    private func count(using method: CleanupMethod) -> Int {
+        files.deletedCount(using: method) + succeededActions.filter { $0.method == method }.count
+    }
 
     /// Reclaimed bytes per cleaned target. A file that also appears in `failedURLs` is excluded.
     var reclaimedBytesByTarget: [QuickCleanTarget: Int64] {
@@ -73,18 +81,18 @@ struct QuickCleanOutcome: Sendable {
 /// Runs the tool actions Quick Clean found. Injected so the view model and the dashboard can be
 /// tested without Docker or Xcode installed.
 protocol QuickCleanActionPerforming: Sendable {
-    func perform(_ requests: [QuickCleanActionRequest]) async -> [QuickCleanActionOutcome]
+    func perform(_ requests: [QuickCleanActionRequest], skippingTrash: Bool) async -> [QuickCleanActionOutcome]
 }
 
-/// Reclaims Docker space through the Docker CLI and deletes simulators through `simctl`, reusing
+/// Reclaims Docker space through the Docker CLI and removes simulators and Android devices, reusing
 /// the same services as the Docker and Emulators screens.
 struct QuickCleanActionPerformer: QuickCleanActionPerforming {
     let docker: DockerService
     let emulators: any EmulatorsServicing
 
-    func perform(_ requests: [QuickCleanActionRequest]) async -> [QuickCleanActionOutcome] {
+    func perform(_ requests: [QuickCleanActionRequest], skippingTrash: Bool) async -> [QuickCleanActionOutcome] {
         var outcomes: [QuickCleanActionOutcome] = []
-        var simulatorRequests: [QuickCleanActionRequest] = []
+        var deviceRequests: [QuickCleanActionRequest] = []
 
         for request in requests {
             guard !Task.isCancelled else { break }
@@ -93,22 +101,22 @@ struct QuickCleanActionPerformer: QuickCleanActionPerforming {
                 outcomes.append(Self.outcome(for: request, result: await docker.pruneBuilderCache()))
             case .dockerDanglingImages:
                 outcomes.append(Self.outcome(for: request, result: await docker.pruneDanglingImages()))
-            case .deleteSimulator:
-                simulatorRequests.append(request)
+            case .removeDevice:
+                deviceRequests.append(request)
             }
         }
-        if !simulatorRequests.isEmpty, !Task.isCancelled {
-            outcomes += await deleteSimulators(simulatorRequests)
+        if !deviceRequests.isEmpty, !Task.isCancelled {
+            outcomes += await removeDevices(deviceRequests, skippingTrash: skippingTrash)
         }
         return outcomes
     }
 
-    private func deleteSimulators(_ requests: [QuickCleanActionRequest]) async -> [QuickCleanActionOutcome] {
-        let images = requests.compactMap { request -> EmulatorImage? in
-            guard case let .deleteSimulator(image) = request.action else { return nil }
-            return image
-        }
-        let result = await emulators.remove(images)
+    private func removeDevices(
+        _ requests: [QuickCleanActionRequest],
+        skippingTrash: Bool
+    ) async -> [QuickCleanActionOutcome] {
+        let service = skippingTrash ? emulators.skippingTrash : emulators
+        let result = await service.remove(requests.compactMap(\.action.device))
         let removed = Set(result.removedIDs)
         let failures = Dictionary(
             result.failures.map { ($0.id, $0.message) },
@@ -116,18 +124,19 @@ struct QuickCleanActionPerformer: QuickCleanActionPerforming {
         )
 
         return requests.compactMap { request in
-            guard case let .deleteSimulator(image) = request.action else { return nil }
+            guard let image = request.action.device else { return nil }
             if removed.contains(image.id) {
                 return QuickCleanActionOutcome(
                     action: request.action,
                     reclaimedBytes: request.estimatedBytes,
-                    failureMessage: nil
+                    failureMessage: nil,
+                    method: request.action.movesToTrash && !skippingTrash ? .moveToTrash : .deletePermanently
                 )
             }
             return QuickCleanActionOutcome(
                 action: request.action,
                 reclaimedBytes: 0,
-                failureMessage: failures[image.id] ?? "\(image.title) could not be deleted."
+                failureMessage: failures[image.id] ?? "\(image.title) could not be removed."
             )
         }
     }

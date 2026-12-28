@@ -69,6 +69,11 @@ struct SystemJunkView: View {
             .sorted { $0.bytes > $1.bytes }
     }
 
+    /// Only types that were found: an empty card is a click that leads nowhere.
+    private var availableFilters: [SystemJunkTypeFilter] {
+        SystemJunkTypeFilter.allCases.filter { $0 == .all || $0 == typeFilter || itemCount(for: $0) > 0 }
+    }
+
     private var detectedSubTypeCount: Int {
         findingsByFilter.keys.filter { $0 != .all }.count
     }
@@ -216,7 +221,7 @@ struct SystemJunkView: View {
         Section {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
-                    ForEach(Array(SystemJunkTypeFilter.allCases.enumerated()), id: \.element.id) { _, filter in
+                    ForEach(availableFilters) { filter in
                         StatCardTab(
                             title: filter.title,
                             count: count(forStatCard: filter),

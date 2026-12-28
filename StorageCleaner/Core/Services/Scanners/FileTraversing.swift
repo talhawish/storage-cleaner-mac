@@ -46,10 +46,12 @@ enum UserFileWalk {
 
     /// A record for a regular file, or `nil` for anything else. Directories
     /// in `GeneratedDirectoryNames.userFileWalkPruned` are skipped entirely so
-    /// dependency payloads never cost a stat per file.
+    /// dependency payloads never cost a stat per file, and neither are Apple's own libraries.
     static func record(for url: URL, in enumerator: FileManager.DirectoryEnumerator) -> FileRecord? {
         let values = try? url.resourceValues(forKeys: resourceKeys)
-        if values?.isDirectory == true, GeneratedDirectoryNames.userFileWalkPruned.contains(url.lastPathComponent) {
+        if values?.isDirectory == true,
+           GeneratedDirectoryNames.userFileWalkPruned.contains(url.lastPathComponent)
+            || AppleManagedLibraries.isLibrary(url) {
             enumerator.skipDescendants()
             return nil
         }

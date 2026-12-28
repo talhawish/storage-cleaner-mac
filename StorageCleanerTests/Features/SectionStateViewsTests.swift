@@ -97,7 +97,7 @@ final class SectionStateViewsTests: XCTestCase {
     /// state, used only after their own load returns nothing.
     func testNoScanRequiredViewStillUsesEmptyStateView() {
         let dockView = DockerView(service: .demo())
-        let appsView = AppsView()
+        let appsView = AppsView(viewModel: AppsViewModel(discover: { [] }))
 
         let dockMirror = Mirror(reflecting: dockView)
         let appsMirror = Mirror(reflecting: appsView)
@@ -105,7 +105,7 @@ final class SectionStateViewsTests: XCTestCase {
         // Sanity: the views exist and can be reflected (catches accidental
         // refactors that break their public surface).
         XCTAssertNotNil(dockMirror.children.first(where: { $0.label == "_viewModel" }))
-        XCTAssertNotNil(appsMirror.children.first(where: { $0.label == "inventoryService" }))
+        XCTAssertNotNil(appsMirror.children.first(where: { $0.label == "viewModel" }))
     }
 
     /// `ScanningLoaderView` is the unified scanning surface used by both the
@@ -157,32 +157,6 @@ final class SectionStateViewsTests: XCTestCase {
         XCTAssertEqual(item.state, .scanning)
         XCTAssertEqual(item.itemsScanned, 17)
         XCTAssertEqual(item.message, "Hashing media")
-    }
-
-    /// The `StopScanConfirmationSheet` is shown when the user tries to
-    /// switch sections mid-scan. It must carry the names of both sections
-    /// so the user can make an informed decision.
-    func testStopScanConfirmationReferencesBothSections() {
-        var didConfirm = false
-        var didCancel = false
-        let sheet = StopScanConfirmationSheet(
-            originSection: "Duplicates",
-            destinationSection: "Large Files",
-            onConfirm: { didConfirm = true },
-            onCancel: { didCancel = true }
-        )
-
-        let mirror = Mirror(reflecting: sheet)
-        let origin = TestSupport.stringValue(for: mirror, label: "originSection")
-        let destination = TestSupport.stringValue(for: mirror, label: "destinationSection")
-
-        XCTAssertEqual(origin, "Duplicates")
-        XCTAssertEqual(destination, "Large Files")
-
-        // Sanity: closures are wired (don't actually invoke — would crash
-        // because the modal isn't presented).
-        XCTAssertFalse(didConfirm)
-        XCTAssertFalse(didCancel)
     }
 }
 

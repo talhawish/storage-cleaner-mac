@@ -1,20 +1,28 @@
 import SwiftUI
 
-/// The "moving files to Trash" state. Centered spinner + copy.
+/// The "cleaning" state: how many items are done, and what is happening to them.
 struct QuickCleanCleaningView: View {
     let itemCount: Int
+    let progress: CleanupProgress?
 
     var body: some View {
         VStack(spacing: 24) {
             Spacer()
-            ProgressView()
-                .controlSize(.large)
+            if let progress, progress.totalCount > 0 {
+                ProgressView(value: Double(progress.completedCount), total: Double(progress.totalCount))
+                    .frame(maxWidth: 320)
+                    .accessibilityLabel("Cleaning")
+            } else {
+                ProgressView()
+                    .controlSize(.large)
+            }
             VStack(spacing: 6) {
-                Text("Cleaning \(StorageFormatting.items(itemCount))…")
+                Text("Cleaning \(CleanupPlanCopy.items(itemCount))…")
                     .font(.headline)
-                Text("Caches are deleted right away; anything else moves to the Trash.")
+                Text(progress?.message ?? "Large folders can take a minute.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .monospacedDigit()
             }
             Spacer()
         }

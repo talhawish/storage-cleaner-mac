@@ -19,6 +19,8 @@ struct FileSystemPermissionService: StoragePermissionHandling {
     private let picker: any HomeFolderPicking
     private let applicationsPicker: any ApplicationsFolderPicking
     private let homeDirectory: URL
+    /// Outside the App Sandbox no folder has to be picked: macOS lets the app read them already.
+    private let isSandboxed: Bool
 
     init(
         bookmarkStore: any BookmarkDataStoring = UserDefaultsBookmarkDataStore(
@@ -26,17 +28,18 @@ struct FileSystemPermissionService: StoragePermissionHandling {
         ),
         picker: any HomeFolderPicking = NSOpenPanelHomeFolderPicker(),
         applicationsPicker: any ApplicationsFolderPicking = NSOpenPanelApplicationsFolderPicker(),
-        homeDirectory: URL = UserHomeDirectory.url
+        homeDirectory: URL = UserHomeDirectory.url,
+        isSandboxed: Bool = AppSandbox.isActive
     ) {
         self.bookmarkStore = bookmarkStore
         self.picker = picker
         self.applicationsPicker = applicationsPicker
         self.homeDirectory = homeDirectory
+        self.isSandboxed = isSandboxed
     }
 
     func currentStatuses() -> [StoragePermissionStatus] {
-        let resolvedHome = resolveBookmarkedHome()
-        let homeAccessible = resolvedHome != nil
+        let homeAccessible = isReadableWithoutGrant(homeDirectory) || resolveBookmarkedHome() != nil
         var statuses: [StoragePermissionStatus] = [
             StoragePermissionStatus(
                 scope: .home,
@@ -71,6 +74,7 @@ struct FileSystemPermissionService: StoragePermissionHandling {
 
     @MainActor
     func requestHomeFolderAccess() -> Bool {
+        if isReadableWithoutGrant(homeDirectory) { return true }
         guard let selectedURL = picker.pickHomeFolder(defaultURL: homeDirectory),
               Self.isHomeFolder(selectedURL, homeDirectory: homeDirectory) else {
             return false
@@ -91,6 +95,9 @@ struct FileSystemPermissionService: StoragePermissionHandling {
     }
 
     func beginHomeFolderAccess() -> SecurityScopedResourceAccess? {
+        if isReadableWithoutGrant(homeDirectory) {
+            return SecurityScopedResourceAccess(url: homeDirectory, didStartAccessing: false)
+        }
         guard let home = resolveBookmarkedHome() else { return nil }
         let didStartHomeAccess = home.startAccessingSecurityScopedResource()
 
@@ -145,8 +152,13 @@ struct FileSystemPermissionService: StoragePermissionHandling {
     }
 
     func beginApplicationsFolderAccess(for applicationsFolder: URL) -> SecurityScopedResourceAccess? {
-        guard Self.isSupportedApplicationsFolder(applicationsFolder, homeDirectory: homeDirectory),
-              let applications = resolveBookmarkedApplicationsFolder(for: applicationsFolder) else {
+        guard Self.isSupportedApplicationsFolder(applicationsFolder, homeDirectory: homeDirectory) else {
+            return nil
+        }
+        if isReadableWithoutGrant(applicationsFolder) {
+            return SecurityScopedResourceAccess(url: applicationsFolder, didStartAccessing: false)
+        }
+        guard let applications = resolveBookmarkedApplicationsFolder(for: applicationsFolder) else {
             return nil
         }
 
@@ -181,6 +193,10 @@ struct FileSystemPermissionService: StoragePermissionHandling {
         let userApplications = homeDirectory.appending(path: "Applications", directoryHint: .isDirectory)
         return isApplicationsFolder(url, expected: systemApplications)
             || isApplicationsFolder(url, expected: userApplications)
+    }
+
+    private func isReadableWithoutGrant(_ folder: URL) -> Bool {
+        !isSandboxed && DirectoryAccessProbe.state(of: folder) == .accessible
     }
 
     private func resolveBookmarkedHome() -> URL? {

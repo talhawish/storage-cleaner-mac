@@ -54,11 +54,12 @@ struct CleanupHeroSummary: View {
         if viewModel.totalBytesReclaimed == 0 {
             return "Run a scan and clean what you don't need — your impact will show up here."
         }
+        let count = viewModel.totalScansWithCleanup
+        let cleanups = count == 1 ? "1 cleanup" : "\(count) cleanups"
         if let firstDate = viewModel.firstCleanupDate {
-            let relative = firstDate.formatted(.relative(presentation: .named))
-            return "Across \(viewModel.totalScansWithCleanup) cleanups since \(relative)."
+            return "\(cleanups) since \(firstDate.formatted(date: .long, time: .omitted))."
         }
-        return "Across \(viewModel.totalScansWithCleanup) cleanups so far."
+        return "\(cleanups) so far."
     }
 
     private func lastCleanupChip(for date: Date) -> some View {

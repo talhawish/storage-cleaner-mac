@@ -28,6 +28,7 @@ struct DashboardView: View {
                         QuickCleanEntry(action: { showQuickClean = true })
                     case .scanning:
                         ScanProgressView(viewModel: viewModel)
+                            .padding(.top, AppTheme.Spacing.large)
                     case .results:
                         results(scrollProxy: proxy)
                     case .empty:
@@ -73,10 +74,13 @@ struct DashboardView: View {
             QuickCleanView(
                 viewModel: QuickCleanViewModel(
                     scanner: QuickCleanScanner(
+                        scope: .everything,
                         permissionHandler: viewModel.permissionHandler,
                         sources: viewModel.quickCleanSources
                     ),
-                    onClean: { request in await viewModel.quickClean(request) },
+                    onClean: { request, progress in
+                        await viewModel.quickClean(request, progress: progress)
+                    },
                     volumeProvider: {
                         // Await the fresh reading: the cached snapshot would still show the
                         // free space from before the cleanup.

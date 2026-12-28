@@ -134,8 +134,6 @@ struct LeftoversView: View {
                 }
             }
             .pickerStyle(.segmented)
-        } header: {
-            Text("Type")
         }
     }
 
@@ -154,7 +152,7 @@ struct LeftoversView: View {
             }
         } header: {
             SectionHeader(
-                title: "Review-safe leftovers",
+                title: "Leftover installers and packages",
                 systemImage: "archivebox.fill"
             ) {
                 Text(StorageFormatting.bytes(totalBytes))

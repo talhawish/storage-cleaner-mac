@@ -279,7 +279,10 @@ Files must remain below 600 lines. Extract reusable UI and logic before a file a
 
 Storage cleanup is destructive by nature. Production cleanup work must preserve these invariants:
 
-- Scanning is read-only, asynchronous, progress-reporting, and cancelable.
+- Scanning is read-only, asynchronous, progress-reporting, and cancelable. It runs in the background:
+  every screen stays usable, and cancelling keeps the results you already had.
+- Scans never open photo, music, mail or iCloud libraries, or other apps' containers. Cleanup would
+  refuse to touch them, and macOS would stop the scan to ask for permission.
 - A user sees an exact preview and recovery estimate before cleanup.
 - Nothing is permanently deleted without explicit user confirmation.
 - Trash or another recoverable mechanism is used for anything a tool cannot rebuild.
@@ -339,9 +342,19 @@ fill the audit trail with "No cleanup" entries.
 
 ### Quick Clean
 
-Quick Clean is the one-step sweep for a developer machine. It scans every category enabled in
-Settings → Safe to Delete (`CleanupOptionsRegistry`), concurrently, and lists each item with its full
-path or effect before anything happens. Safe categories are preselected; review-first ones are not.
+Quick Clean is the one-step sweep for a developer machine. Opening it scans every category
+(`CleanupOptionsRegistry`) concurrently and lists each item with its full path or effect before
+anything happens. Categories that are on in Settings → Safe to Delete come first, and the safe ones
+are preselected. Everything else it finds is listed under **More you can free**, never preselected.
+
+- **In use**: an item that a running program has files open in is labeled with that program and is
+  only removed when picked by hand. Projects with a process running in them, or with changes in the
+  last two hours, keep their builds; the list names them. Inside the App Sandbox macOS hides other
+  programs, so there only the recent-changes check applies.
+- **Skip the Trash**: the confirmation can delete items for good that would otherwise go to the
+  Trash, so their space is freed right away. It is off every time.
+
+What it covers:
 
 - **Package and tool caches**: npm, pnpm, Yarn, Bun, Gradle (caches, wrapper dists, daemon logs),
   Kotlin/Native, Ivy, Flutter/pub, Cargo, pip/Poetry/Pipenv/uv/Hatch download caches (never
@@ -359,7 +372,12 @@ path or effect before anything happens. Safe categories are preselected; review-
   Docker screen.
 - **Simulators and emulators**: iOS Device Support packs, simulator devices whose runtime is no longer
   installed (`xcrun simctl delete`), Android Studio's versioned caches, and quick-boot snapshots of
-  emulators that aren't running.
+  emulators that aren't running. Working simulators and Android virtual devices that aren't running
+  are listed too, review-first, because their apps and data go with them.
+- **All project builds** (review-first): build output and dependencies in every project and git
+  worktree that isn't in use, including ones you work on. Folders that git tracks files in are never
+  listed, and archives or hand-made files inside a build folder are kept. `.xcarchive`, `.ipa`, and
+  `.aab` files are a separate category that moves to the Trash.
 - **Review-first, off by default**: Xcode archives, the Maven repository, AI models, crash logs, and
   the Trash.
 

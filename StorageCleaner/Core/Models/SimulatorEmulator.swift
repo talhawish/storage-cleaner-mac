@@ -11,6 +11,7 @@ enum EmulatorPlatform: String, CaseIterable, Identifiable, Sendable {
     case simulatorDevices
     case iosDeviceSupport
     case androidEmulator
+    case androidVirtualDevice
 
     var id: String { rawValue }
 
@@ -20,6 +21,7 @@ enum EmulatorPlatform: String, CaseIterable, Identifiable, Sendable {
         case .simulatorDevices: "Simulator Devices"
         case .iosDeviceSupport: "iOS Device Support"
         case .androidEmulator: "Android System Images"
+        case .androidVirtualDevice: "Android Virtual Devices"
         }
     }
 
@@ -29,6 +31,7 @@ enum EmulatorPlatform: String, CaseIterable, Identifiable, Sendable {
         case .simulatorDevices: "Individual simulator device instances (iPhone, iPad, Apple Watch, …)"
         case .iosDeviceSupport: "Debug symbols for symbolication when attaching a real device"
         case .androidEmulator: "Android emulator system images by API level"
+        case .androidVirtualDevice: "Emulators from Device Manager, with their installed apps and data"
         }
     }
 
@@ -38,6 +41,7 @@ enum EmulatorPlatform: String, CaseIterable, Identifiable, Sendable {
         case .simulatorDevices: "ipad.gen2"
         case .iosDeviceSupport: "ladybug.fill"
         case .androidEmulator: "smartphone"
+        case .androidVirtualDevice: "candybarphone"
         }
     }
 
@@ -47,6 +51,7 @@ enum EmulatorPlatform: String, CaseIterable, Identifiable, Sendable {
         case .simulatorDevices: .indigo
         case .iosDeviceSupport: .violet
         case .androidEmulator: .mint
+        case .androidVirtualDevice: .mint
         }
     }
 
@@ -58,6 +63,7 @@ enum EmulatorPlatform: String, CaseIterable, Identifiable, Sendable {
         case .simulatorDevices: 1
         case .iosDeviceSupport: 2
         case .androidEmulator: 3
+        case .androidVirtualDevice: 4
         }
     }
 }
@@ -73,21 +79,25 @@ enum EmulatorRemoval: Hashable, Sendable {
     case simctlRuntime(identifier: String)
     case simctlDevice(udid: String)
     case trashDirectory(URL)
+    /// An Android virtual device: its `.avd` folder and the `.ini` that registers it.
+    case androidVirtualDevice(folder: URL, descriptor: URL?)
 
     /// `true` when the removal can be undone (Trash). Apple runtime / device deletion is not reversible
     /// from the Trash, though the runtime can be re-downloaded and the simulator device can be
     /// re-created from Xcode.
     var isReversible: Bool {
-        if case .trashDirectory = self { return true }
-        return false
+        switch self {
+        case .trashDirectory, .androidVirtualDevice: true
+        case .simctlRuntime, .simctlDevice: false
+        }
     }
 
-    /// Short, honest description of what removal does — shown in the confirmation UI.
+    /// What removal would do, in the present tense: it is shown on rows for items that are still installed.
     var effectDescription: String {
         switch self {
-        case .simctlRuntime: "Uninstalled · re-downloadable from Apple"
-        case .simctlDevice: "Deleted · re-creatable from Xcode"
-        case .trashDirectory: "Moved to Trash · restorable"
+        case .simctlRuntime: "Deletes for good · can be downloaded again from Apple"
+        case .simctlDevice: "Deletes for good · can be created again in Xcode"
+        case .trashDirectory, .androidVirtualDevice: "Moves to Trash · can be restored"
         }
     }
 }
@@ -119,9 +129,17 @@ struct EmulatorImage: Identifiable, Hashable, Sendable {
 }
 
 extension EmulatorImage {
+    /// `true` for a device you can boot, which holds installed apps and their data. OS images and
+    /// debug symbols can be downloaded again; what's on a device can't.
+    var isDevice: Bool {
+        platform == .simulatorDevices || platform == .androidVirtualDevice
+    }
+
     var trashDirectoryURL: URL? {
-        guard case let .trashDirectory(url) = removal else { return nil }
-        return url
+        switch removal {
+        case let .trashDirectory(url), let .androidVirtualDevice(folder: url, descriptor: _): url
+        case .simctlRuntime, .simctlDevice: nil
+        }
     }
 }
 

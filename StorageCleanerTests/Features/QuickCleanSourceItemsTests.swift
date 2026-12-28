@@ -166,7 +166,7 @@ final class QuickCleanSourceItemsTests: XCTestCase {
             simulator("runtime", unavailable: true, platform: .appleSimulator)
         ])
         XCTAssertEqual(items.map(\.title), ["iPhone dead · 17.0"])
-        XCTAssertEqual(items.first?.target.action, .deleteSimulator(simulator("dead", unavailable: true)))
+        XCTAssertEqual(items.first?.target.action, .removeDevice(simulator("dead", unavailable: true)))
     }
 
     // MARK: - Android Studio

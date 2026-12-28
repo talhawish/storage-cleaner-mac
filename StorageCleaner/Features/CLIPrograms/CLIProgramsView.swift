@@ -1,24 +1,20 @@
 import SwiftUI
 
 struct CLIProgramsView: View {
+    let model: CLIProgramsViewModel
     let findings: [StorageFinding]
     let emptyStateMessage: String
     let onScan: () -> Void
     let onRemove: ([URL]) async -> CleanupResult
-    let permissionHandler: (any StoragePermissionHandling)?
     var canUseProActions = true
     var onRequirePro: () -> Void = {}
 
     @State private var selectedURLs: Set<URL> = []
     @State private var searchText = ""
     @State private var sortOption: SortOption = .sizeDesc
-    @State private var programs: [CLIProgram] = []
-    @State private var sizes: [URL: Int64] = [:]
-    @State private var isLoading = true
     @State private var detailProgram: CLIProgram?
     @State private var cleanupRequest: FileCleanupRequest?
     @State private var isRemoving = false
-    @State private var loadTask: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion)
     private var reduceMotion
 
@@ -34,8 +30,11 @@ struct CLIProgramsView: View {
         }
     }
 
-    private var allPrograms: [CLIProgram] {
-        programs
+    private var allPrograms: [CLIProgram] { model.programs }
+    private var sizes: [URL: Int64] { model.sizes }
+
+    private var totalText: String {
+        model.totalBytes.map(StorageFormatting.bytes) ?? "Measuring…"
     }
 
     private var filteredPrograms: [CLIProgram] {
@@ -57,16 +56,6 @@ struct CLIProgramsView: View {
             }
     }
 
-    private var totalBytes: Int64 {
-        // Once sizes are measured they reflect exactly what's listed (including
-        // global Node packages the scan never saw); fall back to scan totals
-        // while sizing is still in flight.
-        if !sizes.isEmpty {
-            return sizes.values.reduce(0, +)
-        }
-        return findings.reduce(0) { $0 + $1.bytes }
-    }
-
     private var selectedBytes: Int64 {
         selectedURLs.reduce(Int64(0)) { $0 + (sizes[$1] ?? 0) }
     }
@@ -77,8 +66,10 @@ struct CLIProgramsView: View {
 
     var body: some View {
         Group {
-            if isLoading && programs.isEmpty {
+            if model.isLoading && allPrograms.isEmpty {
                 loadingState
+            } else if model.wasStopped {
+                ScanStoppedView(action: model.reload)
             } else if allPrograms.isEmpty {
                 emptyState
             } else {
@@ -86,12 +77,12 @@ struct CLIProgramsView: View {
             }
         }
         .navigationTitle("CLI Programs & Toolchains")
-        .navigationSubtitle("\(allPrograms.count) programs · \(StorageFormatting.bytes(totalBytes))")
+        .navigationSubtitle("\(allPrograms.count) programs · \(totalText)")
         .accessibilityIdentifier("cli-programs-root")
         .toolbar { toolbarContent }
-        .onAppear { startLoading() }
-        .onChange(of: rootsKey, initial: false) { _, _ in startLoading() }
-        .onDisappear { cancelLoading() }
+        .onAppear { model.refresh() }
+        .onChange(of: rootsKey, initial: false) { _, _ in model.reload() }
+        .onChange(of: allPrograms.map(\.url)) { _, urls in selectedURLs.formIntersection(urls) }
         .sheet(item: $cleanupRequest) { request in
             DeleteConfirmationSheet(
                 selectedURLs: request.urls,
@@ -204,7 +195,7 @@ struct CLIProgramsView: View {
             Spacer()
 
             VStack(alignment: .trailing, spacing: 6) {
-                Text(StorageFormatting.bytes(totalBytes))
+                Text(totalText)
                     .font(AppTheme.Typography.statValue)
                     .contentTransition(.numericText())
                 Text("\(allPrograms.count) tools")
@@ -277,9 +268,11 @@ struct CLIProgramsView: View {
                     HStack {
                         Text(section.category.title)
                         Spacer()
-                        Text(StorageFormatting.bytes(sectionBytes(section.programs)))
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
+                        if !sizes.isEmpty {
+                            Text(StorageFormatting.bytes(sectionBytes(section.programs)))
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
                     }
                 }
             }
@@ -326,7 +319,7 @@ struct CLIProgramsView: View {
                     tint: .secondary
                 )
             ],
-            cancelAction: cancelLoading
+            cancelAction: model.stop
         )
     }
 
@@ -386,67 +379,7 @@ private extension CLIProgramsView {
             let result = await onRemove(request.urls)
             selectedURLs.subtract(result.deletedItems.map(\.originalURL))
             isRemoving = false
-            startLoading()
+            model.reload()
         }
-    }
-
-    /// Two-phase load: first discover and publish the program list so it appears
-    /// immediately, then size each program in the background. Sizing hundreds of
-    /// global packages can take a moment, so it must not block the list.
-    func load() async {
-        isLoading = true
-        sizes = [:]
-
-        // Phase 1 — discover programs directly from disk (Homebrew, version
-        // managers, global Node packages, and standalone installer binaries),
-        // independent of whether a storage scan has run.
-        // Start security-scoped access so sandboxed builds can enumerate
-        // user home directories (~/.local/bin, ~/.opencode/bin, etc.).
-        let access = permissionHandler?.beginHomeFolderAccess()
-        defer { access?.stop() }
-
-        let discovered = await Task.detached(priority: .userInitiated) {
-            CLIProgramCatalog.discoverInstalled()
-        }.value
-
-        guard !Task.isCancelled else { return }
-        programs = discovered
-        selectedURLs.formIntersection(Set(discovered.map(\.url)))
-        isLoading = false
-
-        // Phase 2 — measure on-disk sizes.
-        let urls = discovered.map(\.url)
-        let measured = await Task.detached(priority: .utility) {
-            await withTaskGroup(of: (URL, Int64)?.self, returning: [URL: Int64].self) { group in
-                for url in urls {
-                    group.addTask {
-                        guard !Task.isCancelled else { return nil }
-                        return (url, StorageFormatting.itemSize(at: url))
-                    }
-                }
-
-                var sizes: [URL: Int64] = [:]
-                for await result in group {
-                    guard let result else { continue }
-                    sizes[result.0] = result.1
-                }
-                return sizes
-            }
-        }.value
-
-        guard !Task.isCancelled else { return }
-        sizes = measured
-        loadTask = nil
-    }
-
-    func startLoading() {
-        loadTask?.cancel()
-        loadTask = Task { await load() }
-    }
-
-    func cancelLoading() {
-        loadTask?.cancel()
-        loadTask = nil
-        isLoading = false
     }
 }

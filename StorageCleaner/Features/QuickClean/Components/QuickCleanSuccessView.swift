@@ -67,7 +67,8 @@ struct QuickCleanSuccessView: View {
             if showsDiskImpact {
                 FreeSpaceImpactPill(
                     freeBytesBefore: freeBytesBefore ?? 0,
-                    freeBytesAfter: freeBytesAfter ?? 0
+                    freeBytesAfter: freeBytesAfter ?? 0,
+                    trashedBytes: outcome?.trashedBytes ?? 0
                 )
                 .padding(.top, 4)
             }
@@ -97,7 +98,7 @@ struct QuickCleanSuccessView: View {
 
     private var showsDiskImpact: Bool {
         guard let before = freeBytesBefore, let after = freeBytesAfter else { return false }
-        return before > 0 && after > 0
+        return before > 0 && after > 0 && (outcome?.cleanedCount ?? 0) > 0
     }
 
     private var iconName: String {
@@ -176,6 +177,7 @@ struct QuickCleanSuccessView: View {
 private struct FreeSpaceImpactPill: View {
     let freeBytesBefore: Int64
     let freeBytesAfter: Int64
+    let trashedBytes: Int64
 
     private var delta: Int64 {
         freeBytesAfter - freeBytesBefore
@@ -183,13 +185,7 @@ private struct FreeSpaceImpactPill: View {
 
     private var tint: Color { delta > 0 ? AppTheme.mint : .secondary }
     private var impactText: String {
-        if delta > 0 {
-            return "+\(StorageFormatting.bytes(delta)) available now"
-        }
-        if delta == 0 {
-            return "Free space unchanged — empty the Trash to reclaim trashed items"
-        }
-        return "Free space changed during cleanup"
+        QuickCleanSummaryFormatter.diskImpact(freeBytesDelta: delta, trashedBytes: trashedBytes)
     }
 
     var body: some View {

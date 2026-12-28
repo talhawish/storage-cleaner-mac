@@ -121,7 +121,10 @@ struct QuickCleanCategoryCard: View {
     }
 
     private var selectionStateDescription: String {
-        if isFullySelected { return "All selected" }
+        if isFullySelected {
+            let leftOut = category.items.filter { !isItemSelected($0) }.count
+            return leftOut == 0 ? "All selected" : "Selected, except \(CleanupPlanCopy.items(leftOut)) in use"
+        }
         return isPartiallySelected ? "Partially selected" : "None selected"
     }
 

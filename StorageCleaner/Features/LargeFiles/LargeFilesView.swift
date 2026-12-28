@@ -139,8 +139,6 @@ struct LargeFilesView: View {
                 }
             }
             .pickerStyle(.segmented)
-        } header: {
-            Text("Location")
         }
     }
 
@@ -155,8 +153,6 @@ struct LargeFilesView: View {
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("large-file-threshold-picker")
-        } header: {
-            Text("Minimum size")
         }
     }
 
@@ -176,7 +172,7 @@ struct LargeFilesView: View {
             }
         } header: {
             SectionHeader(
-                title: "Review-safe files over \(StorageFormatting.bytes(thresholdBytes))",
+                title: "Files over \(StorageFormatting.bytes(thresholdBytes))",
                 systemImage: "doc.badge.ellipsis"
             ) {
                 Text(StorageFormatting.bytes(listing.totalBytes))

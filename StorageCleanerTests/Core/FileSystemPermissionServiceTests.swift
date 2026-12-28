@@ -19,6 +19,45 @@ final class FileSystemPermissionServiceTests: XCTestCase {
     }
 
     @MainActor
+    func testOutsideTheSandboxNoFolderHasToBePicked() throws {
+        let home = temporaryDirectory.appending(path: "home", directoryHint: .isDirectory)
+        let applications = home.appending(path: "Applications", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: applications, withIntermediateDirectories: true)
+        let store = InMemoryBookmarkDataStore()
+        let service = FileSystemPermissionService(
+            bookmarkStore: store,
+            picker: FixedHomeFolderPicker(selectedURL: nil),
+            homeDirectory: home,
+            isSandboxed: false
+        )
+
+        XCTAssertTrue(service.currentStatuses().allSatisfy { $0.state == .accessible })
+        XCTAssertTrue(service.requestHomeFolderAccess())
+        XCTAssertNotNil(service.beginHomeFolderAccess())
+        XCTAssertNotNil(service.beginApplicationsFolderAccess(for: applications))
+        XCTAssertNil(
+            service.beginApplicationsFolderAccess(for: temporaryDirectory),
+            "Only the known Applications folders are supported"
+        )
+    }
+
+    @MainActor
+    func testInTheSandboxAFolderHasToBePicked() throws {
+        let home = temporaryDirectory.appending(path: "home", directoryHint: .isDirectory)
+        try createStandardHomeFolders(at: home)
+        let service = FileSystemPermissionService(
+            bookmarkStore: InMemoryBookmarkDataStore(),
+            picker: FixedHomeFolderPicker(selectedURL: nil),
+            homeDirectory: home,
+            isSandboxed: true
+        )
+
+        XCTAssertEqual(service.currentStatuses().first?.state, .denied)
+        XCTAssertFalse(service.requestHomeFolderAccess())
+        XCTAssertNil(service.beginHomeFolderAccess())
+    }
+
+    @MainActor
     func testStoresHomeChildBookmarks() throws {
         let home = temporaryDirectory.appending(path: "home", directoryHint: .isDirectory)
         try createStandardHomeFolders(at: home)
@@ -26,7 +65,8 @@ final class FileSystemPermissionServiceTests: XCTestCase {
         let service = FileSystemPermissionService(
             bookmarkStore: store,
             picker: FixedHomeFolderPicker(selectedURL: home),
-            homeDirectory: home
+            homeDirectory: home,
+            isSandboxed: true
         )
 
         XCTAssertTrue(service.requestHomeFolderAccess())
@@ -43,7 +83,8 @@ final class FileSystemPermissionServiceTests: XCTestCase {
             bookmarkStore: store,
             picker: FixedHomeFolderPicker(selectedURL: home),
             applicationsPicker: FixedApplicationsFolderPicker(selectedURL: applications),
-            homeDirectory: home
+            homeDirectory: home,
+            isSandboxed: true
         )
 
         XCTAssertTrue(service.requestApplicationsFolderAccess(for: applications))
@@ -67,7 +108,8 @@ final class FileSystemPermissionServiceTests: XCTestCase {
             bookmarkStore: store,
             picker: FixedHomeFolderPicker(selectedURL: home),
             applicationsPicker: FixedApplicationsFolderPicker(selectedURL: otherFolder),
-            homeDirectory: home
+            homeDirectory: home,
+            isSandboxed: true
         )
 
         XCTAssertFalse(service.requestApplicationsFolderAccess(for: applications))
@@ -89,7 +131,8 @@ final class FileSystemPermissionServiceTests: XCTestCase {
         let service = FileSystemPermissionService(
             bookmarkStore: store,
             picker: FixedHomeFolderPicker(selectedURL: home),
-            homeDirectory: home
+            homeDirectory: home,
+            isSandboxed: true
         )
 
         XCTAssertEqual(service.currentStatuses().first?.state, .accessible)
@@ -111,7 +154,8 @@ final class FileSystemPermissionServiceTests: XCTestCase {
         let service = FileSystemPermissionService(
             bookmarkStore: store,
             picker: FixedHomeFolderPicker(selectedURL: home),
-            homeDirectory: home
+            homeDirectory: home,
+            isSandboxed: true
         )
 
         let access = service.beginHomeFolderAccess()
@@ -136,7 +180,8 @@ final class FileSystemPermissionServiceTests: XCTestCase {
         let service = FileSystemPermissionService(
             bookmarkStore: store,
             picker: FixedHomeFolderPicker(selectedURL: home),
-            homeDirectory: home
+            homeDirectory: home,
+            isSandboxed: true
         )
 
         let statuses = service.currentStatuses()
@@ -169,7 +214,8 @@ final class FileSystemPermissionServiceTests: XCTestCase {
         let service = FileSystemPermissionService(
             bookmarkStore: store,
             picker: FixedHomeFolderPicker(selectedURL: home),
-            homeDirectory: home
+            homeDirectory: home,
+            isSandboxed: true
         )
 
         let statuses = service.currentStatuses()
@@ -192,7 +238,8 @@ final class FileSystemPermissionServiceTests: XCTestCase {
         let service = FileSystemPermissionService(
             bookmarkStore: store,
             picker: FixedHomeFolderPicker(selectedURL: home),
-            homeDirectory: home
+            homeDirectory: home,
+            isSandboxed: true
         )
 
         // Sanity check: access works when directory is readable.
@@ -216,7 +263,8 @@ final class FileSystemPermissionServiceTests: XCTestCase {
         let service = FileSystemPermissionService(
             bookmarkStore: InMemoryBookmarkDataStore(),
             picker: FixedHomeFolderPicker(selectedURL: home),
-            homeDirectory: home
+            homeDirectory: home,
+            isSandboxed: true
         )
 
         XCTAssertTrue(service.requestHomeFolderAccess())

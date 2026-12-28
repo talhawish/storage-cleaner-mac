@@ -73,10 +73,6 @@ struct WelcomeHeroView: View {
             WelcomeHeroVisual(
                 orbiters: orbiters,
                 stars: stars,
-                didAppear: didAppear,
-                blobPhaseA: blobPhaseA,
-                blobPhaseB: blobPhaseB,
-                blobPhaseC: blobPhaseC,
                 twinklePhase: twinklePhase,
                 coreOffset: coreOffset,
                 coreGlow: coreGlow,

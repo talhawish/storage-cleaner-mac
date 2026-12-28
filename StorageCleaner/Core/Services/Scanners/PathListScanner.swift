@@ -35,10 +35,13 @@ struct PathListScanner: StorageCategoryScanning {
             safety: safety
         )
 
+        let count = result.candidates.count
         return CategoryScanResult(
             finding: finding,
             inspectedItemCount: result.inspectedItemCount,
-            message: finding == nil ? "No matching folders found" : "Measured \(result.candidates.count) locations"
+            message: finding == nil
+                ? "No matching folders found"
+                : "Measured \(count) location\(count == 1 ? "" : "s")"
         )
     }
 }

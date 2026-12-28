@@ -1,22 +1,21 @@
 import SwiftUI
 
-/// Summary header shown at the top of the Quick Clean review phase. Aggregates
-/// the per-category totals into a single line so the user sees the overall
-/// scale of the cleanup at a glance, and surfaces a "X categories ready" hint
-/// when more than one category has items.
+/// Summary header shown at the top of the Quick Clean review phase: how much is
+/// selected, out of everything the scan found.
 struct QuickCleanSummaryBar: View {
     let selectedItemCount: Int
     let selectedBytes: Int64
-    let totalCategories: Int
+    let foundBytes: Int64
+    let onSelectRecommended: () -> Void
     let onSelectAll: () -> Void
     let onDeselectAll: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Selected \(StorageFormatting.items(selectedItemCount))")
+                Text(title)
                     .font(.headline)
-                Text(subtitle)
+                Text("\(StorageFormatting.bytes(foundBytes)) found on this Mac")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -28,13 +27,14 @@ struct QuickCleanSummaryBar: View {
                     .font(AppTheme.Typography.summaryValue.monospacedDigit())
                     .foregroundStyle(AppTheme.accent)
                     .contentTransition(.numericText())
-                Text("to reclaim")
+                Text("to clean")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
             .frame(minWidth: 110, alignment: .trailing)
 
             BulkSelectionMenu(
+                onSelectRecommended: onSelectRecommended,
                 onSelectAll: onSelectAll,
                 onDeselectAll: onDeselectAll
             )
@@ -43,32 +43,25 @@ struct QuickCleanSummaryBar: View {
         .padding(.vertical, 18)
     }
 
-    private var subtitle: String {
-        if totalCategories == 0 {
-            return "Nothing selected yet"
-        }
-        if totalCategories == 1 {
-            return "Across 1 category"
-        }
-        return "Across \(totalCategories) categories"
+    private var title: String {
+        selectedItemCount == 0 ? "Nothing selected" : "\(CleanupPlanCopy.items(selectedItemCount)) selected"
     }
 }
 
-/// Small popover menu offering "Select all" / "Deselect all" without the
-/// chunky toolbar styling. A single chevron is hidden inside the label so the
-/// control reads as a button at rest, with the standard menu indicator on
-/// hover.
+/// Small menu for changing the whole selection at once.
 private struct BulkSelectionMenu: View {
+    let onSelectRecommended: () -> Void
     let onSelectAll: () -> Void
     let onDeselectAll: () -> Void
 
     var body: some View {
         Menu {
-            Button("Select all items", systemImage: "checkmark.circle.fill", action: onSelectAll)
-            Button("Deselect all items", systemImage: "circle", action: onDeselectAll)
+            Button("Safe items only", systemImage: "checkmark.shield", action: onSelectRecommended)
+            Button("Everything not in use", systemImage: "checkmark.circle.fill", action: onSelectAll)
+            Button("Nothing", systemImage: "circle", action: onDeselectAll)
         } label: {
             HStack(spacing: 4) {
-                Text("All")
+                Text("Select")
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.caption2.weight(.bold))
                     .accessibilityHidden(true)

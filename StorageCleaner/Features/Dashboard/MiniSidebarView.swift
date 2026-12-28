@@ -7,7 +7,8 @@ import SwiftUI
 /// accessible without losing the navigational context entirely.
 struct MiniSidebarView: View {
     @Binding var selection: SidebarItem?
-    let isScanning: Bool
+    /// `nil` when no scan is running.
+    let scanProgress: Double?
     let isDockerInstalled: Bool
 
     var body: some View {
@@ -69,20 +70,12 @@ struct MiniSidebarView: View {
                 .tooltip("Nothing is deleted automatically")
                 .accessibilityLabel("Nothing is deleted automatically")
 
-                Divider()
-
-                ZStack {
-                    Circle()
-                        .fill(isScanning ? AppTheme.orange : AppTheme.mint)
-                        .frame(
-                            width: AppTheme.MiniSidebar.statusIndicatorSize,
-                            height: AppTheme.MiniSidebar.statusIndicatorSize
-                        )
+                if let scanProgress {
+                    Divider()
+                    SidebarScanStatus(progress: scanProgress, isCompact: true) {
+                        selection = .section(.overview)
+                    }
                 }
-                .frame(width: AppTheme.MiniSidebar.buttonSize, height: AppTheme.MiniSidebar.buttonSize)
-                .contentShape(Rectangle())
-                .tooltip(isScanning ? "Scan in progress" : "Ready to scan")
-                .accessibilityLabel(isScanning ? "Scan in progress" : "Ready to scan")
             }
         }
         .frame(width: AppTheme.MiniSidebar.width)

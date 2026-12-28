@@ -67,6 +67,14 @@ struct EmulatorDeleteConfirmationSheet: View {
                                     + "You can re-create them from Xcode any time."
                             )
                         }
+                        if images.contains(where: { $0.platform == .androidVirtualDevice }) {
+                            AppModalBanner(
+                                systemImage: "candybarphone",
+                                tint: AppTheme.orange,
+                                text: "Android virtual devices are removed with the apps and data installed "
+                                    + "on them. A new device from Device Manager starts empty."
+                            )
+                        }
                         if hasTrash {
                             let hasDeviceSupport = images.contains { $0.platform == .iosDeviceSupport }
                             let trashMessage = hasDeviceSupport

@@ -8,26 +8,14 @@ import SwiftUI
 /// All state lives in ``EmulatorsViewModel`` so the loading / empty / content state machine,
 /// the Rescan button, and the live-factory wiring can be unit-tested without a SwiftUI host.
 struct EmulatorsView: View {
+    let viewModel: EmulatorsViewModel
     var canUseProActions = true
     var onRequirePro: () -> Void = {}
     var onCleanupComplete: (EmulatorCleanupResult, [EmulatorImage]) async -> Void = { _, _ in }
 
-    @State private var viewModel: EmulatorsViewModel
     @State private var confirmationImages: [EmulatorImage] = []
     @Environment(\.accessibilityReduceMotion)
     private var reduceMotion
-
-    init(
-        viewModel: EmulatorsViewModel = EmulatorsViewModel(),
-        canUseProActions: Bool = true,
-        onRequirePro: @escaping () -> Void = {},
-        onCleanupComplete: @escaping (EmulatorCleanupResult, [EmulatorImage]) async -> Void = { _, _ in }
-    ) {
-        self.canUseProActions = canUseProActions
-        self.onRequirePro = onRequirePro
-        self.onCleanupComplete = onCleanupComplete
-        _viewModel = State(initialValue: viewModel)
-    }
 
     var body: some View {
         @Bindable var viewModel = viewModel
@@ -38,6 +26,8 @@ struct EmulatorsView: View {
                 loadingState
             case .empty:
                 emptyState
+            case .stopped:
+                ScanStoppedView(action: viewModel.start)
             case .loaded:
                 content
             case .permissionRequired:
@@ -52,14 +42,11 @@ struct EmulatorsView: View {
             }
         }
         .navigationTitle("Simulators & Emulators")
-        .navigationSubtitle("\(viewModel.images.count) items · \(StorageFormatting.bytes(viewModel.totalBytes))")
+        .navigationSubtitle(subtitle)
         .accessibilityIdentifier("simulators-emulators-root")
         .toolbar { toolbarContent }
-        .onAppear { viewModel.start() }
-        .onDisappear { viewModel.cancel() }
-        // The parent rebuilds this view (and a throwaway view model) on every pass, but `@State`
-        // keeps the first one, so the entitlement must be pushed into the retained instance —
-        // otherwise a Pro upgrade made while this screen is open would be silently ignored.
+        .onAppear { viewModel.refresh() }
+        // The model outlives this view, so a Pro upgrade has to be pushed into it.
         .onChange(of: canUseProActions, initial: true) { _, allowed in
             self.viewModel.canDelete = { allowed }
         }
@@ -75,6 +62,11 @@ struct EmulatorsView: View {
         } message: {
             Text(viewModel.cleanupFailureMessage ?? "The selected items could not be removed.")
         }
+    }
+
+    private var subtitle: String {
+        guard !viewModel.images.isEmpty else { return "" }
+        return "\(viewModel.images.count) items · \(StorageFormatting.bytes(viewModel.totalBytes))"
     }
 
     @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {

@@ -39,8 +39,39 @@ enum RegenerableContentPolicy {
         if AndroidStudioCacheDiscovery.isEmulatorSnapshotFolder(standardized) {
             return true
         }
-        guard let artifact = projectArtifacts[name] else { return false }
-        return hasManifest(artifact, in: standardized.deletingLastPathComponent(), fileManager: fileManager)
+        // A build folder qualifies only while everything in it is build output: one exported
+        // archive or hand-made file inside sends the whole folder to the Trash instead.
+        if isBuildFolder(standardized, fileManager: fileManager) {
+            return BuildOutputInspector.inspect(standardized, fileManager: fileManager).isFullyRemovable
+        }
+        return isRemovablePartOfBuildFolder(standardized, fileManager: fileManager)
+    }
+
+    /// `true` when `url` is a build or dependency folder its own tool writes: a known name beside
+    /// the tool's manifest, or a DerivedData / SwiftPM clone folder recognized by its structure.
+    /// Says nothing about what else was put inside; `BuildOutputInspector` does.
+    static func isBuildFolder(_ url: URL, fileManager: FileManager = .default) -> Bool {
+        let standardized = url.standardizedFileURL
+        if let artifact = projectArtifacts[standardized.lastPathComponent],
+           hasManifest(artifact, in: standardized.deletingLastPathComponent(), fileManager: fileManager) {
+            return true
+        }
+        return BuildOutputInspector.isDerivedData(standardized, fileManager: fileManager)
+            || BuildOutputInspector.isSwiftPackageClones(standardized, fileManager: fileManager)
+    }
+
+    /// `true` for tool output inside a build folder that also holds something worth keeping, so
+    /// the output can be deleted around it.
+    private static func isRemovablePartOfBuildFolder(_ url: URL, fileManager: FileManager) -> Bool {
+        var ancestor = url.deletingLastPathComponent()
+        while ancestor.pathComponents.count > 1 {
+            if isBuildFolder(ancestor, fileManager: fileManager) {
+                return BuildOutputInspector.inspect(ancestor, fileManager: fileManager).removable
+                    .contains { $0.matchesFilesystemURL(url) }
+            }
+            ancestor = ancestor.deletingLastPathComponent()
+        }
+        return false
     }
 
     // MARK: - Locations
@@ -112,6 +143,8 @@ enum RegenerableContentPolicy {
         ".gradle": ProjectArtifact(manifests: gradleManifests),
         ".cxx": ProjectArtifact(manifests: gradleManifests),
         ".dart_tool": ProjectArtifact(manifests: ["pubspec.yaml"]),
+        // Godot re-imports every asset into `.godot` when the project is next opened.
+        ".godot": ProjectArtifact(manifests: ["project.godot"]),
         // `composer install` restores `vendor` exactly only when a lock file pins it.
         "vendor": ProjectArtifact(manifests: ["composer.lock"]),
         "bin": ProjectArtifact(manifests: [], manifestExtensions: dotNetProjectExtensions),

@@ -49,7 +49,7 @@ struct FilePatternScanner: StorageCategoryScanning {
         return CategoryScanResult(
             finding: finding,
             inspectedItemCount: result.inspectedItemCount,
-            message: finding == nil ? "No matching files found" : "Found \(result.candidates.count) candidates"
+            message: finding == nil ? "No matching files found" : "\(result.candidates.count) to review"
         )
     }
 }

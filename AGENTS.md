@@ -103,6 +103,17 @@ Mirror it with a test under `StorageCleanerTests/`.
   `AppSection` — no magic strings. Display metadata (titles, SF Symbols, colors) is computed on the enum.
 * **Safety gating.** Every finding carries `CleanupSafety` (`.safe` vs `.review`). Media, photos,
   screenshots, loose packages, and Trash must stay `.review` (user-created risk).
+* **Scans run in the background.** The user can open any screen while a scan runs; `SidebarScanStatus`
+  shows its progress. `DashboardViewModel` queues a targeted scan requested during another one and keeps
+  the previous results until a full rescan completes. Screens fed by the dashboard scan use
+  `ScannedSection` for their scanning, permission, empty and results states. Screens that load their own
+  data (Applications, CLI Programs, Simulators, Project Activity) get their model from `ScreenModels`,
+  which the app shell owns: a model owned by its view loses its results when the user looks elsewhere.
+* **Never open what cleanup refuses.** macOS halts a scan with a permission prompt when it opens another
+  app's container, a media library, or iCloud Drive. Walks of Home skip `AppleManagedLibraries` and
+  `SystemJunkProtectionPolicy` paths before opening them; apply the same check in any new walk, and
+  check eligibility by path before calling `DirectoryAccessProbe`. Folder grants are only needed in the
+  sandbox (`AppSandbox.isActive`).
 * **Navigation** is a `NavigationSplitView` keyed off `SidebarItem` (`.section(AppSection)` or a
   dynamic `.developerDomain(StorageDomain)`); sections like Large Files / Screenshots scan a filtered
   subset of kinds (`AppSection.filterKinds`). The sidebar's "Developer" group renders one dynamic row
@@ -125,12 +136,21 @@ Mirror it with a test under `StorageCleanerTests/`.
   with live discovery like `AppsView`; nothing is pre-selected for removal.
 * **Quick Clean** (`Features/QuickClean/`) sweeps the options in `CleanupOptionsRegistry`. A
   `CleanupOption.Source` decides where items come from: fixed `paths`, AI model stores, Android Studio
-  discovery, inactive projects (`ProjectActivityScanner` + `ProjectDependencyInventory`), Docker, or
-  unavailable simulators — the last two are tool actions run by `QuickCleanActionPerformer`, not file
-  deletes. Add new cache locations to `DependencyPaths` / `DeveloperToolCaches` (so the scanners and
+  discovery, inactive projects (`ProjectActivityScanner` + `ProjectDependencyInventory`), every
+  project's build output (`ProjectBuildOutputDiscovery`), Docker, or simulators and emulators — the
+  last two are tool actions run by `QuickCleanActionPerformer`, not file deletes. The screen scans
+  with `scope: .everything`; options that are off in Settings come back with `isEnabled == false` and
+  are listed but never preselected. `BuildOutputInspector` decides what inside a build folder is
+  really tool output: never offer a whole `build` or `.dart_tool` folder without it.
+  `OpenFileHolders` marks items a running program uses. `skippingTrash` on `CleanupService` and
+  `EmulatorsServicing` deletes for good; use it only for a choice the user confirmed. Add new cache locations to `DependencyPaths` / `DeveloperToolCaches` (so the scanners and
   `RegenerableContentPolicy` see them too), never as string literals only in the registry.
   `QuickCleanPreferences` is the single source of truth for enabled options; when adding an option,
   leave `legacyOptionIDs` unchanged so the new option turns on for existing users if it is safe.
+* **Maintenance command** (`App/MaintenanceCommand.swift`, debug builds only):
+  `swift run StorageCleaner --maintenance --plan plan.json` previews Quick Clean without a window, and
+  adding `--clean` removes what the plan lists. `StorageCleanerMain.main()` must stay synchronous:
+  running `App.main()` inside a task blocks every other `@MainActor` task in the app.
 * **Persistence** (`SwiftData`: `StoredScan`/`StoredFinding`/`StoredCleanupAction`) is wired via
   `PersistenceController.shared` on the `WindowGroup`.
 

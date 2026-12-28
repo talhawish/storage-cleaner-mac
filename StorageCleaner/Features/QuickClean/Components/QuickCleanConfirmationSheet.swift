@@ -2,15 +2,24 @@ import SwiftUI
 
 /// Confirms a Quick Clean run before anything is removed. Shows exactly what will happen: how many
 /// file bytes are freed now versus moved to the Trash (`CleanupPlan`), which Docker / simulator
-/// actions run, and how much each selected category contributes.
+/// actions run, and how much each selected category contributes. When something would go to the
+/// Trash, the user can choose to delete it for good instead and get the space right away.
 struct QuickCleanConfirmationSheet: View {
     let categories: [QuickCleanCategory]
     let selection: Set<QuickCleanTarget>
     var methodResolver: CleanupMethodResolver = .live
-    let onConfirm: () -> Void
+    /// Receives `true` when the user chose to skip the Trash.
+    let onConfirm: (Bool) -> Void
     let onCancel: () -> Void
 
+    /// Tall enough to show the plan and the Trash choice without scrolling.
+    private static let height: CGFloat = 600
+
     @State private var confirmed = false
+    @State private var skipsTrash = false
+    /// Bytes that go to the Trash unless the user skips it. Kept from the first plan, so the option
+    /// stays visible after it is switched on.
+    @State private var trashableFileBytes: Int64 = 0
     /// Resolved off the main actor: recognizing project build folders checks for manifests on disk.
     @State private var plan: CleanupPlan?
 
@@ -30,6 +39,13 @@ struct QuickCleanConfirmationSheet: View {
     private var totalBytes: Int64 { selectedItems.reduce(0) { $0 + $1.bytes } }
     private var fileBytes: Int64 { fileItems.reduce(0) { $0 + $1.bytes } }
 
+    private var devices: [EmulatorImage] { actionItems.compactMap(\.target.action?.device) }
+    private var programsInUse: [String] { Set(selectedItems.compactMap(\.inUseBy)).sorted() }
+
+    private var trashableBytes: Int64 {
+        actionItems.reduce(trashableFileBytes) { $1.target.action?.movesToTrash == true ? $0 + $1.bytes : $0 }
+    }
+
     private var fileCopy: CleanupPlanCopy {
         CleanupPlanCopy(plan: plan, itemCount: fileItems.count)
     }
@@ -43,10 +59,8 @@ struct QuickCleanConfirmationSheet: View {
     }
 
     private var subtitle: String {
-        guard !actionItems.isEmpty else { return fileCopy.subtitle }
-        return fileItems.isEmpty
-            ? "Docker and Xcode reclaim this space with their own tools; it can't be restored from the Trash."
-            : "Files follow the plan below. Docker and simulator space is reclaimed by their own tools."
+        if skipsTrash { return "Everything selected is deleted for good. This can't be undone." }
+        return actionItems.isEmpty ? fileCopy.subtitle : "Check what happens to each item below."
     }
 
     var body: some View {
@@ -56,6 +70,7 @@ struct QuickCleanConfirmationSheet: View {
             subtitle: subtitle,
             trailing: .sizeBadge(value: StorageFormatting.bytes(totalBytes), tint: AppTheme.rose),
             showsCloseButton: false,
+            preferredHeight: Self.height,
             confirm: AppModalActionBar.Action(
                 title: actionItems.isEmpty ? fileCopy.confirmTitle : "Clean Up",
                 systemImage: actionItems.isEmpty ? fileCopy.confirmSymbolName : "sparkles",
@@ -65,19 +80,38 @@ struct QuickCleanConfirmationSheet: View {
                 isDefault: true,
                 action: {
                     confirmed = true
-                    onConfirm()
+                    onConfirm(skipsTrash)
                 }
             ),
             cancel: AppModalActionBar.CancelAction(title: "Cancel", action: onCancel),
             isProcessing: confirmed
         ) {
+            if !programsInUse.isEmpty {
+                AppModalBanner(
+                    systemImage: "exclamationmark.triangle.fill",
+                    tint: AppTheme.orange,
+                    text: "Some selected items are in use. Quit \(programsInUse.formatted()) first, or go back "
+                        + "and deselect them."
+                )
+            }
+            if !devices.isEmpty {
+                AppModalBanner(
+                    systemImage: "apps.iphone",
+                    tint: AppTheme.orange,
+                    text: "Simulators and emulators are removed with the apps and data on them. You can create "
+                        + "the devices again, but they start empty."
+                )
+            }
             if let plan, !fileItems.isEmpty {
                 CleanupPlanBreakdown(plan: plan, totalBytes: fileBytes, hasPerItemBytes: true)
             }
+            if trashableBytes > 0 {
+                skipTrashToggle
+            }
             if !actionItems.isEmpty {
                 AppModalSection(
-                    title: "Reclaimed by developer tools",
-                    subtitle: "Nothing in use is removed",
+                    title: "Docker and devices",
+                    subtitle: "Nothing that is running is removed",
                     systemImage: "terminal.fill",
                     tint: AppTheme.cyan
                 ) {
@@ -95,7 +129,24 @@ struct QuickCleanConfirmationSheet: View {
                 }
             }
         }
-        .task { await resolvePlan() }
+        .task(id: skipsTrash) { await resolvePlan() }
+    }
+
+    private var skipTrashToggle: some View {
+        Toggle(isOn: $skipsTrash) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Skip the Trash")
+                    .font(.callout.weight(.semibold))
+                Text("Frees \(StorageFormatting.bytes(trashableBytes)) now instead of after you empty the Trash.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .toggleStyle(.checkbox)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface()
+        .accessibilityIdentifier("quick-clean-skip-trash")
     }
 
     private func rows<Element: Identifiable, Row: View>(
@@ -141,7 +192,7 @@ struct QuickCleanConfirmationSheet: View {
 
     private func actionRow(_ item: QuickCleanItem) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "terminal")
+            Image(systemName: item.target.action?.device?.platform.symbolName ?? "terminal")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(AppTheme.cyan)
                 .frame(width: 20)
@@ -150,7 +201,7 @@ struct QuickCleanConfirmationSheet: View {
                 Text(item.title)
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
-                Text(item.detail)
+                Text(skipsTrash && item.target.action?.movesToTrash == true ? "Deleted for good" : item.detail)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -173,9 +224,12 @@ struct QuickCleanConfirmationSheet: View {
             files.compactMap { item in item.url.map { ($0, item.bytes) } },
             uniquingKeysWith: { first, _ in first }
         )
-        let resolver = methodResolver
-        plan = await Task.detached(priority: .userInitiated) {
+        let resolver = skipsTrash ? CleanupMethodResolver.skippingTrash : methodResolver
+        let resolved = await Task.detached(priority: .userInitiated) {
             resolver.plan(for: urls, bytesByURL: bytes)
         }.value
+        guard !Task.isCancelled else { return }
+        plan = resolved
+        if !skipsTrash { trashableFileBytes = resolved.bytes(using: .moveToTrash) }
     }
 }

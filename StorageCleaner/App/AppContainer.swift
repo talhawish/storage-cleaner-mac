@@ -43,8 +43,7 @@ struct AppContainer: Sendable {
                 ),
                 dockerService: .demo(),
                 emulatorService: DemoEmulatorService(),
-                // Demo launches never walk the developer's real projects, Docker, or simulators.
-                quickCleanSources: .none
+                quickCleanSources: .demo
             )
         }
 
@@ -94,14 +93,10 @@ private final class DemoEmulatorService: @unchecked Sendable, EmulatorsServicing
 
     func remove(_ images: [EmulatorImage]) async -> EmulatorCleanupResult {
         let requestedIDs = Set(images.map(\.id))
-        let removed = lock.withLock { () -> [EmulatorImage] in
-            let matches = self.images.filter { requestedIDs.contains($0.id) }
-            self.images.removeAll { requestedIDs.contains($0.id) }
-            return matches
-        }
+        lock.withLock { self.images.removeAll { requestedIDs.contains($0.id) } }
         return EmulatorCleanupResult(
-            removedIDs: removed.map(\.id),
-            totalBytesReclaimed: removed.reduce(Int64(0)) { $0 + $1.bytes },
+            removedIDs: images.map(\.id),
+            totalBytesReclaimed: images.reduce(Int64(0)) { $0 + $1.bytes },
             failures: []
         )
     }
@@ -313,15 +308,25 @@ private struct DemoPermissionHandler: StoragePermissionHandling {
 }
 
 private struct DemoCleanupService: CleanupService {
+    var methodResolver: CleanupMethodResolver = .live
+
     private static let bytesByURL: [URL: Int64] = Dictionary(
         uniqueKeysWithValues: DemoStorageScanner.allFindings.flatMap { finding in
             finding.filePaths.map { ($0, demoBytes(for: $0, in: finding)) }
         }
     )
 
+    var skippingTrash: any CleanupService {
+        DemoCleanupService(methodResolver: .skippingTrash)
+    }
+
     func delete(urls: [URL]) async -> CleanupResult {
         let items = urls.map { url in
-            DeletedItem(originalURL: url, bytesReclaimed: Self.bytesByURL[url] ?? 0)
+            DeletedItem(
+                originalURL: url,
+                bytesReclaimed: Self.bytesByURL[url] ?? 0,
+                method: methodResolver.method(for: url)
+            )
         }
         return CleanupResult(
             deletedURLs: urls,

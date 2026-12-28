@@ -127,7 +127,7 @@ enum ProjectDependencyRules {
         }
         guard ambiguousDependencyNames.contains(name) else { return true }
         return directory.deletingLastPathComponent().matchesFilesystemURL(projectRoot)
-            || RegenerableContentPolicy.isRegenerable(directory, fileManager: fileManager)
+            || RegenerableContentPolicy.isBuildFolder(directory, fileManager: fileManager)
     }
 
     static func isDependencyDirectory(

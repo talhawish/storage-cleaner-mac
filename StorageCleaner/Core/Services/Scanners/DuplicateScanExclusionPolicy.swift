@@ -87,7 +87,7 @@ struct DuplicateProjectRootDetector {
         let rootDepth = root.pathComponents.count
         let enumerator = fileManager.enumerator(
             at: root,
-            includingPropertiesForKeys: [.isDirectoryKey],
+            includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey],
             options: [.skipsHiddenFiles, .skipsPackageDescendants]
         )
 
@@ -100,7 +100,13 @@ struct DuplicateProjectRootDetector {
                 continue
             }
 
-            guard (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else {
+            guard let values = try? item.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]),
+                  values.isDirectory == true else {
+                continue
+            }
+            // Packages such as an iMovie library are documents, never project roots.
+            if values.isPackage == true || AppleManagedLibraries.isLibrary(item) {
+                enumerator?.skipDescendants()
                 continue
             }
 

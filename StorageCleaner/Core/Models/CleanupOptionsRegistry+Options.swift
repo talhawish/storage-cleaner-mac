@@ -239,6 +239,37 @@ extension CleanupOptionsRegistry {
             category: .projects,
             storageKind: .junkFiles,
             source: .inactiveProjects(.restorable)
+        ),
+        CleanupOption(
+            id: "active-project-builds",
+            name: "All Project Builds & Dependencies",
+            description: "Build output and installed dependencies in every project and git worktree, including "
+                + "ones you're working on. The next build or install takes longer. Projects used in the last "
+                + "two hours are skipped",
+            icon: "hammer.circle.fill",
+            iconColor: "orange",
+            domain: .otherCaches,
+            safety: .review,
+            paths: [],
+            isSafeByDefault: false,
+            category: .projects,
+            storageKind: .junkFiles,
+            source: .projectBuildOutput(.regenerable)
+        ),
+        CleanupOption(
+            id: "project-release-bundles",
+            name: "Release Bundles in Build Folders",
+            description: "Exported .xcarchive, .ipa, and .aab files. An archive holds the dSYMs that symbolicate "
+                + "crashes from that release. Moved to the Trash",
+            icon: "shippingbox.circle.fill",
+            iconColor: "violet",
+            domain: .otherCaches,
+            safety: .review,
+            paths: [],
+            isSafeByDefault: false,
+            category: .projects,
+            storageKind: .junkFiles,
+            source: .projectBuildOutput(.releaseBundles)
         )
     ]
 
@@ -352,6 +383,20 @@ extension CleanupOptionsRegistry {
             category: .emulators,
             storageKind: .xcodeArtifacts,
             source: .unavailableSimulators
+        ),
+        CleanupOption(
+            id: "simulators-emulators",
+            name: "Simulators & Emulators",
+            description: "iPhone, iPad, and Android devices that aren't running, with the apps and data on them",
+            icon: "apps.iphone",
+            iconColor: "indigo",
+            domain: .mobileDevelopment,
+            safety: .review,
+            paths: [],
+            isSafeByDefault: false,
+            category: .emulators,
+            storageKind: .xcodeArtifacts,
+            source: .simulatorsAndEmulators
         ),
         CleanupOption(
             id: "android-studio-caches",

@@ -2,7 +2,36 @@ import AppKit
 import SwiftData
 import SwiftUI
 
+/// Deliberately not `async`: `App.main()` never returns, so calling it from a task would occupy the
+/// main actor for good, and no other `@MainActor` task in the app would ever run.
 @main
+@MainActor
+enum StorageCleanerMain {
+    static func main() {
+        #if DEBUG
+        if CommandLine.arguments.contains(MaintenanceCommand.flag) {
+            Task { await runMaintenance() }
+            dispatchMain()
+        }
+        #endif
+        StorageCleanerApp.main()
+    }
+
+    #if DEBUG
+    private static func runMaintenance() async {
+        do {
+            let command = try MaintenanceCommand(arguments: CommandLine.arguments, container: .live)
+            let store = SwiftDataScanHistoryStore(context: PersistenceController.shared.mainContext)
+            try await command.run(historyStore: store)
+            exit(EXIT_SUCCESS)
+        } catch {
+            FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
+            exit(EXIT_FAILURE)
+        }
+    }
+    #endif
+}
+
 struct StorageCleanerApp: App {
     @State private var viewModel: DashboardViewModel
     @State private var subscriptionController: SubscriptionController

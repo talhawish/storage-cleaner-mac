@@ -112,4 +112,13 @@ enum LastScan: Equatable {
     /// A targeted scan covered only the listed kinds; other kinds are
     /// still in their pre-scan state.
     case targeted(Set<StorageFindingKind>)
+
+    /// Results of earlier targeted scans are kept, so what they covered still counts.
+    func adding(_ kinds: Set<StorageFindingKind>) -> LastScan {
+        switch self {
+        case .never: .targeted(kinds)
+        case .full: .full
+        case let .targeted(earlier): .targeted(earlier.union(kinds))
+        }
+    }
 }

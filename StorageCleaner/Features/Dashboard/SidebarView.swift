@@ -2,7 +2,8 @@ import SwiftUI
 
 struct SidebarView: View {
     @Binding var selection: SidebarItem?
-    let isScanning: Bool
+    /// `nil` when no scan is running.
+    let scanProgress: Double?
     let isDockerInstalled: Bool
 
     var body: some View {
@@ -42,19 +43,6 @@ struct SidebarView: View {
                 SidebarRow(section: .cleanupHistory)
                 SidebarRow(section: .settings)
             }
-
-            Section("Status") {
-                HStack(spacing: 10) {
-                    Circle()
-                        .fill(isScanning ? AppTheme.orange : AppTheme.mint)
-                        .frame(width: 8, height: 8)
-                        .accessibilityHidden(true)
-
-                    Text(isScanning ? "Scan in progress" : "Ready to scan")
-                        .foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .combine)
-            }
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
@@ -62,6 +50,10 @@ struct SidebarView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
                 Divider()
+                if let scanProgress {
+                    SidebarScanStatus(progress: scanProgress) { selection = .section(.overview) }
+                    Divider()
+                }
                 HStack(spacing: 8) {
                     Image(systemName: "shield.checkered")
                         .foregroundStyle(AppTheme.mint)

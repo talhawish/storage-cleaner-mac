@@ -24,7 +24,7 @@ struct EmulatorDiscovery: Sendable {
 /// * Apple simulator runtimes live under SIP-protected `/System/Library/AssetsV2`, so they are removed
 ///   with Xcode's `simctl runtime delete` command (permanent, but re-downloadable from Apple).
 /// * Simulator device instances use `simctl delete <udid>` (re-creatable from Xcode).
-/// * Android system images and Device Support packs are user-owned folders, so they are moved to the
+/// * Android system images, virtual devices, and Device Support packs are user-owned folders, so they are moved to the
 ///   Trash (restorable).
 ///
 /// All side effects are injected so the logic is fully testable without touching the real system —
@@ -58,6 +58,8 @@ struct EmulatorManagementService: Sendable {
     /// Reads CoreSimulator's on-disk runtime registry — the fallback when `simctl runtime list`
     /// fails (it always does inside the App Sandbox).
     var readRuntimeRegistry: @Sendable () -> [RegisteredSimulatorRuntime] = { [] }
+    /// Folder holding the Android virtual devices, or nil when there is none.
+    var androidDevicesRoot: @Sendable () -> URL? = { nil }
 
     // MARK: - Discovery
 
@@ -78,7 +80,7 @@ struct EmulatorManagementService: Sendable {
         let runtimes = await discoverAppleRuntimes()
         let deviceSupport = discoverAppleDeviceSupport()
         let simulatorDevices = await discoverSimulatorDevices(trustingAvailability: runtimes.simctlListedRuntimes)
-        let android = discoverAndroidImages()
+        let android = discoverAndroidImages() + (androidDevicesRoot().map { Self.androidVirtualDevices(in: $0) } ?? [])
         let images = (runtimes.images + deviceSupport + simulatorDevices.images + android)
             .sorted { lhs, rhs in
                 if lhs.platform.sortIndex != rhs.platform.sortIndex {
@@ -97,7 +99,7 @@ struct EmulatorManagementService: Sendable {
     /// unchanged.
     func measuringRemainingSizes(in images: [EmulatorImage]) -> [EmulatorImage] {
         images.map { image in
-            guard case let .trashDirectory(url) = image.removal else { return image }
+            guard let url = image.trashDirectoryURL else { return image }
             var copy = image
             copy.bytes = measure(url)
             return copy
@@ -364,17 +366,24 @@ struct EmulatorManagementService: Sendable {
                 arguments: ["delete", udid]
             )
         case let .trashDirectory(url):
-            let size = image.bytes > 0 ? image.bytes : measure(url)
-            do {
-                try await trashItem(url)
-                return SingleRemovalResult(removedID: image.id, reclaimedBytes: size, failure: nil)
-            } catch {
-                return SingleRemovalResult(
-                    removedID: nil,
-                    reclaimedBytes: 0,
-                    failure: .init(id: image.id, message: error.localizedDescription)
-                )
-            }
+            return await trash([url], for: image)
+        case let .androidVirtualDevice(folder, descriptor):
+            return await trash([folder, descriptor].compactMap { $0 }, for: image)
+        }
+    }
+
+    /// Moves `urls` to the Trash in order; the first is the folder `image` is measured by.
+    private func trash(_ urls: [URL], for image: EmulatorImage) async -> SingleRemovalResult {
+        let size = image.bytes > 0 ? image.bytes : urls.first.map(measure) ?? 0
+        do {
+            for url in urls { try await trashItem(url) }
+            return SingleRemovalResult(removedID: image.id, reclaimedBytes: size, failure: nil)
+        } catch {
+            return SingleRemovalResult(
+                removedID: nil,
+                reclaimedBytes: 0,
+                failure: .init(id: image.id, message: error.localizedDescription)
+            )
         }
     }
 
@@ -405,7 +414,7 @@ struct EmulatorManagementService: Sendable {
         switch removal {
         case .simctlDevice: 0
         case .simctlRuntime: 1
-        case .trashDirectory: 2
+        case .trashDirectory, .androidVirtualDevice: 2
         }
     }
 
@@ -500,7 +509,11 @@ extension EmulatorManagementService {
         },
         measure: { StorageFormatting.itemSize(at: $0) },
         trashItem: { try await WorkspaceTrashMover().moveOneToTrash($0) },
-        readRuntimeRegistry: { SimulatorRuntimeRegistry.read(from: SimulatorRuntimeRegistry.liveURL) }
+        readRuntimeRegistry: { SimulatorRuntimeRegistry.read(from: SimulatorRuntimeRegistry.liveURL) },
+        androidDevicesRoot: {
+            let url = AndroidStudioCacheDiscovery.avdRoot
+            return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        }
     )
 }
 

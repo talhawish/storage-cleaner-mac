@@ -256,4 +256,18 @@ final class QuickCleanScanTests: XCTestCase {
         )
         XCTAssertEqual(QuickCleanSummaryFormatter.summary(for: .empty), "Nothing was removed")
     }
+
+    func testDiskImpactMentionsTheTrashOnlyWhenSomethingIsWaitingInIt() {
+        XCTAssertEqual(
+            QuickCleanSummaryFormatter.diskImpact(freeBytesDelta: 500, trashedBytes: 40),
+            "+\(StorageFormatting.bytes(500)) available now"
+        )
+        XCTAssertEqual(
+            QuickCleanSummaryFormatter.diskImpact(freeBytesDelta: 0, trashedBytes: 40),
+            "Empty the Trash to free \(StorageFormatting.bytes(40))"
+        )
+        XCTAssertFalse(
+            QuickCleanSummaryFormatter.diskImpact(freeBytesDelta: 0, trashedBytes: 0).contains("Trash")
+        )
+    }
 }

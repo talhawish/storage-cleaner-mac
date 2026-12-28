@@ -167,7 +167,7 @@ struct FileSystemCollector: Sendable {
             let hasItem = autoreleasepool {
                 guard let url = enumerator.nextObject() as? URL else { return false }
                 let depth = url.pathComponents.count - rootDepth
-                if depth > policy.maxDepth {
+                if depth > policy.maxDepth || AppleManagedLibraries.isLibrary(url) {
                     enumerator.skipDescendants()
                     return true
                 }

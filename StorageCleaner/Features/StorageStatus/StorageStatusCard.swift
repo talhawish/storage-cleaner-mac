@@ -143,7 +143,7 @@ struct StorageStatusCard: View {
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
             VStack(alignment: .trailing, spacing: 1) {
-                Text("After cleanup")
+                Text("If all removed")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .textCase(.uppercase)
@@ -157,8 +157,8 @@ struct StorageStatusCard: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
-            "After cleanup \(StorageFormatting.bytes(projectedFree)), "
-                + "reclaims \(StorageFormatting.bytes(totalReclaimableBytes))"
+            "If everything found is removed, \(StorageFormatting.bytes(projectedFree)) free, "
+                + "reclaiming \(StorageFormatting.bytes(totalReclaimableBytes))"
         )
     }
 

@@ -300,8 +300,9 @@ final class DashboardViewModelTests: XCTestCase {
         XCTAssertTrue(viewModel.hasScanned([.screenshots, .screenRecordings]))
         XCTAssertTrue(viewModel.hasScanned([.cliApps]))
     }
-    /// A follow-up targeted scan overwrites the "last scanned" marker.
-    func testLastScanKindsIsReplacedByNewTargetedScan() async {
+
+    /// Earlier targeted results stay on screen, so their categories still count as scanned.
+    func testTargetedScansAddUp() async {
         let viewModel = DashboardViewModel(
             scanner: ImmediateScanner(),
             permissionHandler: StubPermissionHandler(statuses: allAccessibleStatuses)
@@ -317,8 +318,8 @@ final class DashboardViewModelTests: XCTestCase {
         for _ in 0..<20 where viewModel.phase != .results {
             await Task.yield()
         }
-        XCTAssertTrue(viewModel.hasScanned([.screenshots]))
-        XCTAssertFalse(viewModel.hasScanned([.xcodeArtifacts]))
+        XCTAssertTrue(viewModel.hasScanned([.screenshots, .xcodeArtifacts]))
+        XCTAssertFalse(viewModel.hasScanned([.cliApps]))
     }
 
     func testDeleteRecordsCleanupAuditAndPrunesFindings() async {

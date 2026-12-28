@@ -109,9 +109,14 @@ protocol CleanupService: Sendable {
         precomputedBytes: [URL: Int64],
         progress: @escaping CleanupProgressHandler
     ) async -> CleanupResult
+    /// The same service, deleting for good what it would otherwise move to the Trash. Only for a
+    /// cleanup whose confirmation said so.
+    var skippingTrash: any CleanupService { get }
 }
 
 extension CleanupService {
+    var skippingTrash: any CleanupService { self }
+
     /// Most test and feature-specific cleanup services only need the URL list. The live file
     /// manager service also accepts scan-time byte measurements so deleting a large directory
     /// does not walk the same tree a second time.
@@ -148,6 +153,10 @@ struct FileManagerCleanupService: CleanupService {
     ) {
         self.trashMover = trashMover
         self.methodResolver = methodResolver
+    }
+
+    var skippingTrash: any CleanupService {
+        FileManagerCleanupService(trashMover: trashMover, methodResolver: .skippingTrash)
     }
 
     func delete(urls: [URL]) async -> CleanupResult {

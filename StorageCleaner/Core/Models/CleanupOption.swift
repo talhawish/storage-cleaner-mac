@@ -91,10 +91,22 @@ struct CleanupOption: Identifiable, Hashable, Sendable {
         case androidStudio
         /// Dependency and build folders of projects untouched for the inactivity threshold.
         case inactiveProjects(ProjectArtifactGroup)
+        /// Build output of every project not in use right now, however recently it was edited.
+        case projectBuildOutput(BuildOutputGroup)
         /// Docker build cache and dangling images, reclaimed through the Docker CLI.
         case docker
         /// Simulator devices whose runtime is no longer installed, deleted with `simctl`.
         case unavailableSimulators
+        /// Every other simulator and Android virtual device that isn't running.
+        case simulatorsAndEmulators
+    }
+
+    /// Splits what sits in a project's build folders.
+    enum BuildOutputGroup: Hashable, Sendable {
+        /// Tool output: deleted, and recreated by the next build or install.
+        case regenerable
+        /// Archives, IPAs, and app bundles of shipped builds: moved to the Trash.
+        case releaseBundles
     }
 
     /// Splits inactive-project folders by how safely they come back.

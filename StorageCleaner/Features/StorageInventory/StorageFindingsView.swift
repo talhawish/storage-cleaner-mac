@@ -94,7 +94,7 @@ private struct StorageFindingPathRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    Text(item.url.lastPathComponent)
+                    Text(item.title)
                         .font(.headline)
                         .lineLimit(1)
                     Text("Review first")

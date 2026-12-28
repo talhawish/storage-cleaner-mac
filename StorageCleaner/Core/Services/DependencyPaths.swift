@@ -321,8 +321,11 @@ enum DependencyPaths {
                 + RuntimeVersionCatalog.homeStorageRoots(home: home)
         }
 
+        /// Other apps' containers are left out because cleanup never touches them, and macOS
+        /// interrupts the scan with a permission prompt for each one it opens.
         static var excludedModelRoots: [URL] {
             ownedStorageRoots + [home(".Trash"), home("Applications"), DependencyPaths.SystemJunk.caches]
+                + SystemJunkProtectionPolicy.protectedRoots
         }
 
         static var excludedFolderRoots: [URL] {

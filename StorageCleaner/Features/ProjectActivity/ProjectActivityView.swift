@@ -1,30 +1,16 @@
 import SwiftUI
 
 struct ProjectActivityView: View {
+    @Bindable var viewModel: ProjectActivityViewModel
     var canUseProActions = true
     var onRequirePro: () -> Void = {}
     var permissionHandler: (any StoragePermissionHandling)?
 
-    @State var viewModel: ProjectActivityViewModel
     @State private var selectedProject: ProjectInfo?
     @State private var selectedTechnologyDetail: ProjectTechnology?
     @State var showHibernateSheet = false
     @AppStorage(InactivityThreshold.storageKey)
     private var inactivityThreshold: InactivityThreshold = .oneMonth
-
-    init(
-        canUseProActions: Bool = true,
-        onRequirePro: @escaping () -> Void = {},
-        permissionHandler: (any StoragePermissionHandling)? = nil
-    ) {
-        self.canUseProActions = canUseProActions
-        self.onRequirePro = onRequirePro
-        self.permissionHandler = permissionHandler
-        _viewModel = State(initialValue: ProjectActivityViewModel(
-            scanner: ProjectActivityScanner(permissionHandler: permissionHandler),
-            permissionHandler: permissionHandler
-        ))
-    }
 
     var body: some View {
         ScrollView {

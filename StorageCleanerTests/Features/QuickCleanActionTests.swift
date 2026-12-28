@@ -48,7 +48,7 @@ final class QuickCleanActionTests: XCTestCase {
         let outcomes = await performer.perform([
             QuickCleanActionRequest(action: .dockerBuildCache, estimatedBytes: 900),
             QuickCleanActionRequest(action: .dockerDanglingImages, estimatedBytes: 100)
-        ])
+        ], skippingTrash: false)
 
         let commands = await recorder.commands
         XCTAssertEqual(commands, ["builder prune --force", "image prune --force"])
@@ -62,13 +62,47 @@ final class QuickCleanActionTests: XCTestCase {
         let performer = QuickCleanActionPerformer(docker: .demo(), emulators: emulators)
 
         let outcomes = await performer.perform([
-            QuickCleanActionRequest(action: .deleteSimulator(deadSimulator("a")), estimatedBytes: 400),
-            QuickCleanActionRequest(action: .deleteSimulator(deadSimulator("b")), estimatedBytes: 400)
-        ])
+            QuickCleanActionRequest(action: .removeDevice(deadSimulator("a")), estimatedBytes: 400),
+            QuickCleanActionRequest(action: .removeDevice(deadSimulator("b")), estimatedBytes: 400)
+        ], skippingTrash: false)
 
         XCTAssertEqual(emulators.removeCallCount, 1)
         XCTAssertEqual(outcomes.map(\.succeeded), [true, false])
         XCTAssertEqual(outcomes[1].failureMessage, "simctl refused")
+    }
+
+    func testAndroidDevicesGoToTheTrashUnlessTheUserSkipsIt() async {
+        let folder = URL(fileURLWithPath: "/nonexistent/Pixel.avd")
+        let device = EmulatorImage(
+            id: folder.path,
+            platform: .androidVirtualDevice,
+            title: "Pixel",
+            versionLabel: "API 35",
+            key: VersionKey.parse("API 35"),
+            bytes: 10,
+            detail: "",
+            removal: .androidVirtualDevice(folder: folder, descriptor: nil),
+            isRemovable: true,
+            lastUsed: nil
+        )
+        let emulators = FakeEmulatorService(failingIDs: [])
+        let performer = QuickCleanActionPerformer(docker: .demo(), emulators: emulators)
+        let request = QuickCleanActionRequest(action: .removeDevice(device), estimatedBytes: 10)
+
+        let trashed = QuickCleanOutcome(
+            files: .empty,
+            actions: await performer.perform([request], skippingTrash: false)
+        )
+        XCTAssertEqual([trashed.freedBytes, trashed.trashedBytes], [0, 10])
+        XCTAssertEqual([trashed.freedCount, trashed.trashedCount], [0, 1])
+        XCTAssertEqual(emulators.skippingTrashCount, 0)
+
+        let deleted = QuickCleanOutcome(
+            files: .empty,
+            actions: await performer.perform([request], skippingTrash: true)
+        )
+        XCTAssertEqual([deleted.freedBytes, deleted.trashedBytes], [10, 0])
+        XCTAssertEqual(emulators.skippingTrashCount, 1)
     }
 
     // MARK: - View model
@@ -98,17 +132,17 @@ final class QuickCleanActionTests: XCTestCase {
     }
 
     func testReviewPreselectsSafeItemsAndSplitsRequest() {
-        let viewModel = QuickCleanViewModel(onClean: { _ in .empty })
+        let viewModel = QuickCleanViewModel(onClean: { _, _ in .empty })
         viewModel.setScanResultForTesting(mixedScan())
 
         XCTAssertEqual(viewModel.totalSelectedBytes, 60, "review-first environments are not preselected")
-        let request = viewModel.selectedRequest
+        let request = viewModel.selectedRequest()
         XCTAssertEqual(request.urls, [URL(fileURLWithPath: "/tmp/cache")])
         XCTAssertEqual(request.actions, [QuickCleanActionRequest(action: .dockerBuildCache, estimatedBytes: 50)])
     }
 
     func testFewCategoriesStartExpandedAndCollapsingTheLastOneStaysCollapsed() throws {
-        let viewModel = QuickCleanViewModel(onClean: { _ in .empty })
+        let viewModel = QuickCleanViewModel(onClean: { _, _ in .empty })
         viewModel.setScanResultForTesting(mixedScan())
         let categories = viewModel.populatedCategories
         XCTAssertTrue(categories.allSatisfy(viewModel.isExpanded))
@@ -134,7 +168,7 @@ final class QuickCleanActionTests: XCTestCase {
                 items: [QuickCleanItem(url: URL(fileURLWithPath: "/tmp/c\(index)"), bytes: 1)]
             )
         }
-        let viewModel = QuickCleanViewModel(onClean: { _ in .empty })
+        let viewModel = QuickCleanViewModel(onClean: { _, _ in .empty })
         viewModel.setScanResultForTesting(QuickCleanScan(categories: categories))
         XCTAssertTrue(viewModel.expandedCategoryIDs.isEmpty)
     }
@@ -167,7 +201,7 @@ final class QuickCleanActionTests: XCTestCase {
         let outcome = await viewModel.quickClean(
             QuickCleanRequest(urls: [], actions: [
                 QuickCleanActionRequest(action: .dockerBuildCache, estimatedBytes: 700),
-                QuickCleanActionRequest(action: .deleteSimulator(deadSimulator("a")), estimatedBytes: 400)
+                QuickCleanActionRequest(action: .removeDevice(deadSimulator("a")), estimatedBytes: 400)
             ]),
             performer: performer
         )
@@ -194,7 +228,7 @@ private actor CommandRecorder {
 }
 
 private struct StubPerformer: QuickCleanActionPerforming {
-    func perform(_ requests: [QuickCleanActionRequest]) async -> [QuickCleanActionOutcome] {
+    func perform(_ requests: [QuickCleanActionRequest], skippingTrash: Bool) async -> [QuickCleanActionOutcome] {
         requests.map { QuickCleanActionOutcome(
             action: $0.action,
             reclaimedBytes: $0.estimatedBytes,
@@ -207,12 +241,19 @@ private final class FakeEmulatorService: @unchecked Sendable, EmulatorsServicing
     private let failingIDs: Set<String>
     private let lock = NSLock()
     private var calls = 0
+    private var skips = 0
 
     init(failingIDs: Set<String>) {
         self.failingIDs = failingIDs
     }
 
     var removeCallCount: Int { lock.withLock { calls } }
+    var skippingTrashCount: Int { lock.withLock { skips } }
+
+    var skippingTrash: any EmulatorsServicing {
+        lock.withLock { skips += 1 }
+        return self
+    }
 
     func discover() async -> [EmulatorImage] { [] }
 

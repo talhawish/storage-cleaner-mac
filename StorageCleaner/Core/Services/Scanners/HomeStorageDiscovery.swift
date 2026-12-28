@@ -113,6 +113,8 @@ private enum HomeStorageDiscoveryIndex {
         let policy: HomeStorageDiscoveryPolicy
     }
 
+    private static let applicationSupportEntryDepth = 3
+
     /// Size keys ride along in the enumerator's bulk attribute fetch, so
     /// `inspectFile` reads cached values instead of one extra stat per file.
     private static let resourceKeys: Set<URLResourceKey> = FileSystemItemSizer.resourceKeys.union([
@@ -252,7 +254,9 @@ private enum HomeStorageDiscoveryIndex {
             collectModelBundle(url, policy: context.policy, state: &state)
         }
 
-        let isPruned = isExcluded || isGenerated || isModel || isPackage
+        let isSkipped = isModelExcluded || isGenerated || isModel || isPackage
+            || isOffLimits(url, depth: depth, home: context.policy.root)
+        let isPruned = isExcluded || isSkipped
         state.directories.append(DirectoryFrame(
             url: standardizedURL,
             depth: depth,
@@ -260,9 +264,16 @@ private enum HomeStorageDiscoveryIndex {
             blocksCandidate: isPruned,
             containsModel: isModel
         ))
-        if isModelExcluded || isGenerated || isModel || isPackage {
+        if isSkipped {
             context.enumerator.skipDescendants()
         }
+    }
+
+    /// Folders cleanup refuses to touch, so opening them only costs the user a permission prompt.
+    /// App support folders sit at `Library/Application Support/<name>`; other depths skip the check.
+    private static func isOffLimits(_ url: URL, depth: Int, home: URL) -> Bool {
+        AppleManagedLibraries.isLibrary(url, home: home)
+            || (depth == applicationSupportEntryDepth && SystemJunkProtectionPolicy.protects(url))
     }
 
     private static func inspectFile(

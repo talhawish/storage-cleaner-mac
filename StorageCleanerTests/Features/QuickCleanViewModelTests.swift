@@ -44,7 +44,7 @@ final class QuickCleanViewModelTests: XCTestCase {
             options: [makeOption(id: "x", path: dir.path)],
             enabledIDs: ["x"]
         )
-        let viewModel = QuickCleanViewModel(onClean: { _ in .empty })
+        let viewModel = QuickCleanViewModel(onClean: { _, _ in .empty })
         let scan = await scanner.scan()
         viewModel.setScanResultForTesting(scan)
 
@@ -60,7 +60,7 @@ final class QuickCleanViewModelTests: XCTestCase {
             enabledIDs: ["missing"]
         )
         let scan = await scanner.scan()
-        let viewModel = QuickCleanViewModel(onClean: { _ in .empty })
+        let viewModel = QuickCleanViewModel(onClean: { _, _ in .empty })
         viewModel.setScanResultForTesting(scan)
         XCTAssertEqual(viewModel.phase, .success)
         XCTAssertFalse(viewModel.hasSelection)
@@ -81,7 +81,7 @@ final class QuickCleanViewModelTests: XCTestCase {
         ]
         let scanner = QuickCleanScanner(options: options, enabledIDs: ["a", "b"])
         let scan = await scanner.scan()
-        let viewModel = QuickCleanViewModel(onClean: { _ in .empty })
+        let viewModel = QuickCleanViewModel(onClean: { _, _ in .empty })
         viewModel.setScanResultForTesting(scan)
 
         XCTAssertEqual(viewModel.totalSelectedItems, 2)
@@ -102,7 +102,7 @@ final class QuickCleanViewModelTests: XCTestCase {
             enabledIDs: ["toggle"]
         )
         let scan = await scanner.scan()
-        let viewModel = QuickCleanViewModel(onClean: { _ in .empty })
+        let viewModel = QuickCleanViewModel(onClean: { _, _ in .empty })
         viewModel.setScanResultForTesting(scan)
         let category = try XCTUnwrap(viewModel.populatedCategories.first)
 
@@ -132,7 +132,7 @@ final class QuickCleanViewModelTests: XCTestCase {
         )
         let scan = await scanner.scan()
         let locked = URL(filePath: "/tmp/locked.bin")
-        let viewModel = QuickCleanViewModel(onClean: { request in
+        let viewModel = QuickCleanViewModel(onClean: { request, _ in
             let deleted = request.urls.map { DeletedItem(originalURL: $0, bytesReclaimed: 10) }
             return QuickCleanOutcome(
                 files: CleanupResult(
@@ -159,7 +159,7 @@ final class QuickCleanViewModelTests: XCTestCase {
 
     @MainActor
     func testAccessDeniedScanTransitionsToNeedsAccessPhase() {
-        let viewModel = QuickCleanViewModel(onClean: { _ in .empty })
+        let viewModel = QuickCleanViewModel(onClean: { _, _ in .empty })
         viewModel.setScanResultForTesting(
             QuickCleanScan(categories: [], accessDenied: true)
         )

@@ -11,6 +11,10 @@ struct QuickCleanSources: Sendable {
     var emulators: @Sendable () async -> [EmulatorImage]
     /// Android Studio caches and emulator snapshots whose names vary by version and AVD.
     var androidStudioPaths: @Sendable () -> [URL]
+    /// Build output of every project that isn't in use, active or not.
+    var buildOutput: @Sendable () async -> ProjectBuildOutputDiscovery.Inventory = { .init() }
+    /// The program using each folder right now, for the folders that are in use.
+    var openFileHolders: @Sendable ([URL]) -> [URL: String] = { _ in [:] }
 
     /// No dynamic sources: only fixed paths are scanned.
     static let none = QuickCleanSources(
@@ -27,8 +31,10 @@ struct QuickCleanSources: Sendable {
             projects: { await ProjectActivityScanner().scan().projects },
             inactivityThreshold: { InactivityThreshold.current },
             docker: { docker.isInstalled ? await docker.loadSnapshot() : nil },
-            emulators: { await emulators.discover() },
-            androidStudioPaths: { AndroidStudioCacheDiscovery.discover() }
+            emulators: { emulators.measuringRemainingSizes(in: await emulators.discover().filter(\.isDevice)) },
+            androidStudioPaths: { AndroidStudioCacheDiscovery.discover() },
+            buildOutput: { await ProjectBuildOutputDiscovery().discover() },
+            openFileHolders: { OpenFileHolders.holders(of: $0) }
         )
     }
 }
@@ -59,24 +65,44 @@ enum QuickCleanSourceItems {
         fileManager: FileManager = .default
     ) -> ProjectArtifacts {
         var artifacts = ProjectArtifacts()
-        for project in projects where project.isHibernatable(olderThan: threshold) {
+        for project in projects where project.isHibernatable(olderThan: threshold)
+            && !ProjectDiscoveryTraversalPolicy.isToolInstallation(project.path) {
             for directory in ProjectDependencyInventory.directories(for: project, fileManager: fileManager) {
                 guard !Task.isCancelled else { return artifacts }
-                let bytes = FileSystemItemSizer.allocatedSize(of: directory, fileManager: fileManager)
-                guard bytes > 0 else { continue }
-                let item = QuickCleanItem(
-                    url: directory,
-                    bytes: bytes,
-                    title: projectRelativeTitle(of: directory, in: project)
-                )
-                if RegenerableContentPolicy.isRegenerable(directory, fileManager: fileManager) {
-                    artifacts.regenerable.append(item)
+                let isBuildFolder = RegenerableContentPolicy.isBuildFolder(directory, fileManager: fileManager)
+                // Archives and hand-made files inside a build folder stay; only the output
+                // around them is offered.
+                let targets = isBuildFolder
+                    ? BuildOutputInspector.inspect(directory, fileManager: fileManager).removable
+                    : [directory]
+                let items = targets.compactMap { target -> QuickCleanItem? in
+                    let bytes = FileSystemItemSizer.allocatedSize(of: target, fileManager: fileManager)
+                    guard bytes > 0 else { return nil }
+                    return QuickCleanItem(
+                        url: target,
+                        bytes: bytes,
+                        title: projectRelativeTitle(of: target, in: project)
+                    )
+                }
+                if isBuildFolder || RegenerableContentPolicy.isRegenerable(directory, fileManager: fileManager) {
+                    artifacts.regenerable += items
                 } else {
-                    artifacts.restorable.append(item)
+                    artifacts.restorable += items
                 }
             }
         }
         return artifacts
+    }
+
+    static func buildOutputItems(
+        in inventory: ProjectBuildOutputDiscovery.Inventory,
+        for group: CleanupOption.BuildOutputGroup
+    ) -> [QuickCleanItem] {
+        let outputs = switch group {
+        case .regenerable: inventory.regenerable
+        case .releaseBundles: inventory.releaseBundles
+        }
+        return outputs.map { QuickCleanItem(url: $0.url, bytes: $0.bytes, title: $0.title) }
     }
 
     /// `my-app/android/app/build`: the project name plus the folder's path inside it, so two
@@ -126,13 +152,21 @@ enum QuickCleanSourceItems {
     static func unavailableSimulatorItems(in images: [EmulatorImage]) -> [QuickCleanItem] {
         images
             .filter { $0.platform == .simulatorDevices && $0.isUnavailable && $0.isRemovable && $0.lockedReason == nil }
-            .map { image in
-                actionItem(
-                    .deleteSimulator(image),
-                    bytes: image.bytes,
-                    title: "\(image.title) · \(image.versionLabel)"
-                )
+            .map(deviceItem)
+    }
+
+    /// Simulators and Android virtual devices that work but aren't running. Unavailable ones have
+    /// their own, safer category.
+    static func deviceItems(in images: [EmulatorImage]) -> [QuickCleanItem] {
+        images
+            .filter {
+                $0.isDevice && !$0.isUnavailable && $0.isRemovable && $0.lockedReason == nil && $0.bytes > 0
             }
+            .map(deviceItem)
+    }
+
+    private static func deviceItem(_ image: EmulatorImage) -> QuickCleanItem {
+        actionItem(.removeDevice(image), bytes: image.bytes, title: "\(image.title) · \(image.versionLabel)")
     }
 
     private static func actionItem(_ action: QuickCleanAction, bytes: Int64, title: String) -> QuickCleanItem {

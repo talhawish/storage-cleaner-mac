@@ -223,17 +223,13 @@ struct WelcomeHeroBackground: View {
     }
 }
 
-/// Visual side of `WelcomeHeroView`: ambient aurora background, starfield,
+/// Visual side of `WelcomeHeroView`, drawn over the hero's own background: starfield,
 /// pulsing halo, counter-rotating aurora rings, orbiting developer-domain
 /// glyphs, and the central glowing core. All motion is driven by the
 /// parent via the bound animation state.
 struct WelcomeHeroVisual: View {
     let orbiters: [Orbiter]
     let stars: [Star]
-    let didAppear: Bool
-    let blobPhaseA: Double
-    let blobPhaseB: Double
-    let blobPhaseC: Double
     let twinklePhase: Double
     let coreOffset: CGFloat
     let coreGlow: Bool
@@ -246,58 +242,11 @@ struct WelcomeHeroVisual: View {
 
     var body: some View {
         ZStack {
-            backgroundLayer
             starLayer
             haloLayer
             auroraRings
             orbitLayer
             coreLayer
-        }
-    }
-
-    // MARK: Background
-
-    private var backgroundLayer: some View {
-        ZStack {
-            AppTheme.appBackground
-
-            if !reduceMotion {
-                Circle()
-                    .fill(AppTheme.accent.opacity(0.55))
-                    .frame(width: 360, height: 360)
-                    .blur(radius: 110)
-                    .offset(
-                        x: didAppear ? cos(blobPhaseA) * 90 : 0,
-                        y: didAppear ? sin(blobPhaseA * 0.8) * 50 : 0
-                    )
-
-                Circle()
-                    .fill(AppTheme.cyan.opacity(0.45))
-                    .frame(width: 300, height: 300)
-                    .blur(radius: 110)
-                    .offset(
-                        x: didAppear ? cos(blobPhaseB * 0.9 + 1.5) * 80 : 0,
-                        y: didAppear ? sin(blobPhaseB) * 60 : 0
-                    )
-
-                Circle()
-                    .fill(AppTheme.violet.opacity(0.45))
-                    .frame(width: 280, height: 280)
-                    .blur(radius: 110)
-                    .offset(
-                        x: didAppear ? cos(blobPhaseC * 0.7 + 3.0) * 100 : 0,
-                        y: didAppear ? sin(blobPhaseC * 0.6 + 2.0) * 70 : 0
-                    )
-            }
-
-            LinearGradient(
-                colors: [
-                    Color.primary.opacity(0.0),
-                    Color.primary.opacity(0.06)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
         }
     }
 

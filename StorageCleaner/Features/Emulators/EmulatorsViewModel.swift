@@ -14,9 +14,14 @@ protocol EmulatorsServicing: Sendable {
     func discoverWithDiagnostics() async -> EmulatorDiscovery
     func measuringRemainingSizes(in images: [EmulatorImage]) -> [EmulatorImage]
     func remove(_ images: [EmulatorImage]) async -> EmulatorCleanupResult
+    /// The same service, deleting for good the folders it would otherwise move to the Trash. Only
+    /// for a cleanup whose confirmation said so.
+    var skippingTrash: any EmulatorsServicing { get }
 }
 
 extension EmulatorsServicing {
+    var skippingTrash: any EmulatorsServicing { self }
+
     func discoverWithDiagnostics() async -> EmulatorDiscovery {
         EmulatorDiscovery(images: await discover(), failureMessage: nil)
     }
@@ -33,6 +38,8 @@ final class EmulatorsViewModel {
     enum State: Equatable {
         case loading
         case empty
+        /// The user cancelled before anything was found, so "nothing installed" would be untrue.
+        case stopped
         case loaded
         case permissionRequired
         /// Discovery ran but a probe failed outright (e.g. `simctl` errored),
@@ -163,11 +170,23 @@ final class EmulatorsViewModel {
         return result
     }
 
-    /// Cancels any in-flight discovery. Called when the view disappears; the next appearance
-    /// re-triggers `start()`.
+    /// Call when the screen appears. Keeps a load that is already running, and refreshes results
+    /// that are already on screen without hiding them.
+    func refresh() {
+        guard loadTask == nil else { return }
+        if state == .loaded {
+            refreshAfterRemoval()
+        } else {
+            start()
+        }
+    }
+
+    /// The user's Cancel button.
     func cancel() {
         loadTask?.cancel()
         loadTask = nil
+        isMeasuringSizes = false
+        state = images.isEmpty ? .stopped : .loaded
     }
 
     /// Rescans after a successful (or partial) removal. The caller is expected to have already
@@ -201,6 +220,7 @@ final class EmulatorsViewModel {
     // MARK: - Private
 
     private func load(minimumLoadingDuration: TimeInterval? = 0.4) async {
+        defer { if !Task.isCancelled { loadTask = nil } }
         // The Emulators view reads from `~/Library/Developer/Xcode/iOS DeviceSupport/`,
         // `~/Library/Developer/CoreSimulator/Devices/`, and `~/Library/Android/sdk/system-images/`.
         // In a sandboxed build none of these are reachable without an active security-scoped
@@ -219,7 +239,7 @@ final class EmulatorsViewModel {
 
         // Two-phase sizing: show the list immediately, then fill in on-disk sizes for
         // Trash-managed folders (Device Support, simulator devices, Android images).
-        apply(discovered, forceLoaded: false)
+        apply(keepingKnownSizes(in: discovered), forceLoaded: false)
 
         isMeasuringSizes = true
         let sized = await Task.detached(priority: .utility) { [service] in
@@ -247,6 +267,18 @@ final class EmulatorsViewModel {
             state = .failed(message: failure)
         } else {
             state = images.isEmpty ? .empty : .loaded
+        }
+    }
+
+    /// Sizes from the last load stand in until the new ones are measured, so a quiet refresh does
+    /// not blank the list.
+    private func keepingKnownSizes(in newImages: [EmulatorImage]) -> [EmulatorImage] {
+        let known = Dictionary(images.map { ($0.id, $0.bytes) }, uniquingKeysWith: { first, _ in first })
+        return newImages.map { image in
+            guard image.bytes == 0, let bytes = known[image.id] else { return image }
+            var image = image
+            image.bytes = bytes
+            return image
         }
     }
 

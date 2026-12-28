@@ -49,7 +49,9 @@ struct ReviewableStorageItem: Identifiable, Sendable {
         )
     }
 
+    var title: String { KnownDataFolder.title(for: url) ?? url.lastPathComponent }
+
     var accessibilityLabel: String {
-        "\(finding.kind.title), \(url.path), \(StorageFormatting.bytes(bytes)), review first"
+        "\(title), \(finding.kind.title), \(url.path), \(StorageFormatting.bytes(bytes)), review first"
     }
 }

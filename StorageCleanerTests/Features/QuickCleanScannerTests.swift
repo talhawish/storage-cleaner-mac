@@ -98,8 +98,9 @@ final class QuickCleanScannerTests: XCTestCase {
         let scanner = QuickCleanScanner(options: options, enabledIDs: ["a", "b"])
 
         let collector = ProgressCollector()
-        let scan = await scanner.scan { completed, total in
-            await collector.append((completed, total))
+        let scan = await scanner.scan { progress in
+            XCTAssertGreaterThan(progress.foundBytes, 0)
+            await collector.append((progress.completedCategories, progress.totalCategories))
         }
 
         XCTAssertEqual(scan.populatedCategories.count, 2)

@@ -27,11 +27,17 @@ struct QuickCleanFileRow: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 5)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(item.title), \(StorageFormatting.bytes(item.bytes)), \(item.detail)")
+        .accessibilityLabel(accessibilityLabel)
         .accessibilityValue(isSelected ? "Selected" : "Not selected")
         .accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityAction { onToggle() }
+    }
+
+    private var accessibilityLabel: String {
+        [item.title, StorageFormatting.bytes(item.bytes), item.inUseBy.map { "In use by \($0)" }, item.detail]
+            .compactMap { $0 }
+            .joined(separator: ", ")
     }
 
     private var details: some View {
@@ -54,6 +60,17 @@ struct QuickCleanFileRow: View {
 
             Spacer(minLength: 8)
 
+            if let program = item.inUseBy {
+                Text("In use by \(program)")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(AppTheme.orange)
+                    .lineLimit(1)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(AppTheme.orange.opacity(0.12), in: Capsule())
+                    .help("Quit \(program) before you remove this")
+            }
+
             Text(StorageFormatting.bytes(item.bytes))
                 .font(.caption.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -72,7 +89,7 @@ struct QuickCleanFileRow: View {
             } else {
                 RoundedRectangle(cornerRadius: AppTheme.Radius.small, style: .continuous)
                     .fill(AppTheme.cyan.opacity(0.14))
-                Image(systemName: "terminal")
+                Image(systemName: item.target.action?.device?.platform.symbolName ?? "terminal")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(AppTheme.cyan)
                     .accessibilityHidden(true)
